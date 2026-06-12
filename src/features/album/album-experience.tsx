@@ -7,6 +7,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, ArrowRight, Plus, X } from "@phosphor-icons/react";
 import { buildPolaroidPages, type AlbumPolaroid, type AlbumPolaroidPage } from "@/features/album/polaroid-pages";
 import { getRelationshipMonths } from "@/features/album/relationship-months";
+import { turnPageWithAlbumAnimation } from "@/features/album/page-turning";
 import type { AlbumMemory } from "@/features/album/types";
 import type { PageFlip } from "page-flip";
 
@@ -124,11 +125,7 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
     const pageFlip = pageFlipRef.current;
     const startingPage = pageFlip.getCurrentPageIndex();
 
-    if (direction === "next") {
-      pageFlip.flipNext("bottom");
-    } else {
-      pageFlip.flipPrev("top");
-    }
+    turnPageWithAlbumAnimation(pageFlip, direction, targetPage, bookOrientation);
 
     flipFallbackRef.current = window.setTimeout(() => {
       if (pageFlip.getCurrentPageIndex() === startingPage) {

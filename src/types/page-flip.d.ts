@@ -36,9 +36,11 @@ declare module "page-flip" {
     updateFromHtml(items: NodeListOf<HTMLElement> | HTMLElement[]): void;
     flipNext(corner?: FlipCorner): void;
     flipPrev(corner?: FlipCorner): void;
+    flip(page: number, corner?: FlipCorner): void;
     turnToPage(page: number): void;
     getCurrentPageIndex(): number;
     getPageCount(): number;
+    getSettings(): PageFlipSettings;
     on<TData = unknown>(eventName: string, callback: (event: PageFlipEvent<TData>) => void): void;
   }
 }
