@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AlbumExperience } from "./album-experience";
 import type { AlbumMemory } from "./types";
@@ -10,11 +10,11 @@ vi.mock("next/image", () => ({
   ),
 }));
 
-function makeMemory(id: number): AlbumMemory {
+function makeMemory(id: number, description = ""): AlbumMemory {
   return {
     id: String(id),
     title: `Recuerdo ${id}`,
-    description: "",
+    description,
     memoryDate: "2026-06-09",
     location: "Casa",
     sortOrder: id,
@@ -38,7 +38,7 @@ describe("AlbumExperience", () => {
     const memories = Array.from({ length: 9 }, (_, index) => makeMemory(index + 1));
     render(<AlbumExperience memories={memories} coverPolaroid={null} />);
 
-    expect(screen.getByRole("heading", { name: /nuestra historia/i })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /nuestra historia/i })).toBeInTheDocument();
     expect(screen.queryByLabelText("Album abierto")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /abrir album/i }));
@@ -54,7 +54,7 @@ describe("AlbumExperience", () => {
     );
   });
 
-  it("opens a full-screen photo viewer from a polaroid", () => {
+  it("opens a full-screen photo viewer from a polaroid", async () => {
     render(<AlbumExperience memories={[makeMemory(1)]} coverPolaroid={null} />);
 
     fireEvent.click(screen.getByRole("button", { name: /abrir album/i }));
@@ -64,7 +64,23 @@ describe("AlbumExperience", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /cerrar foto/i }));
 
-    expect(screen.queryByRole("dialog", { name: "Recuerdo 1" })).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Recuerdo 1" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("shows memory comments on polaroids and in the photo viewer", () => {
+    const description = "La primera foto que guardamos de esa tarde.";
+
+    render(<AlbumExperience memories={[makeMemory(1, description)]} coverPolaroid={null} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /abrir album/i }));
+
+    expect(screen.getByText(description)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /ver foto recuerdo 1/i }));
+
+    expect(within(screen.getByRole("dialog", { name: "Recuerdo 1" })).getByText(description)).toBeInTheDocument();
   });
 
   it("renders a provided cover photo without client-side cover updates", () => {

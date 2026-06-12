@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, ArrowRight, Plus, X } from "@phosphor-icons/react";
 import { buildPolaroidPages, type AlbumPolaroid, type AlbumPolaroidPage } from "@/features/album/polaroid-pages";
 import { getRelationshipMonths } from "@/features/album/relationship-months";
@@ -140,15 +140,16 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
   if (!opened) {
     return (
       <main className="album-shell cover-intro-shell">
-        <section className="cover-intro" aria-labelledby="cover-title">
+        <section className="cover-intro" aria-label="Nuestra historia">
           <motion.button
             className="story-closed-book"
             type="button"
             onClick={() => setOpened(true)}
-            initial={reduceMotion ? false : { rotateX: 7, rotateZ: -1.4, y: 24, opacity: 0 }}
-            animate={{ rotateX: 0, rotateZ: -0.7, y: 0, opacity: 1 }}
-            whileTap={reduceMotion ? undefined : { scale: 0.985, rotateZ: -0.2 }}
-            transition={{ duration: 0.62, ease: [0.23, 1, 0.32, 1] }}
+            initial={reduceMotion ? false : { rotateX: 9, rotateZ: -2.2, y: 32, scale: 0.97, opacity: 0 }}
+            animate={{ rotateX: 0, rotateZ: -0.7, y: 0, scale: 1, opacity: 1 }}
+            whileHover={reduceMotion ? undefined : { y: -6, rotateZ: -0.25, scale: 1.012 }}
+            whileTap={reduceMotion ? undefined : { y: 1, scale: 0.982, rotateZ: -0.15 }}
+            transition={{ type: "spring", stiffness: 120, damping: 18, mass: 0.9 }}
             aria-label="Abrir album"
           >
             <span className="cover-page-stack" aria-hidden />
@@ -220,9 +221,9 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
 
       <motion.section
         className="book-stage"
-        initial={reduceMotion ? false : { opacity: 0, y: 18, scale: 0.985 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.44, ease: [0.23, 1, 0.32, 1] }}
+        initial={reduceMotion ? false : { opacity: 0, y: 26, rotateX: 4, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
+        transition={{ type: "spring", stiffness: 150, damping: 21, mass: 0.9 }}
         onTouchEnd={(event) => {
           const touch = event.changedTouches[0];
           const start = Number((event.currentTarget as HTMLElement).dataset.startX ?? touch.clientX);
@@ -283,35 +284,57 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
         </button>
       </nav>
 
-      {selectedPolaroid ? (
-        <div className="photo-lightbox" role="dialog" aria-modal="true" aria-label={selectedPolaroid.memoryTitle}>
-          <button className="lightbox-backdrop" type="button" onClick={() => setSelectedPolaroid(null)} aria-label="Cerrar visor" />
-          <motion.figure
-            className="lightbox-photo-card"
-            initial={reduceMotion ? false : { opacity: 0, scale: 0.96, y: 18 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
+      <AnimatePresence>
+        {selectedPolaroid ? (
+          <motion.div
+            className="photo-lightbox"
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedPolaroid.memoryTitle}
+            initial={reduceMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reduceMotion ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
           >
-            <button className="icon-button lightbox-close" type="button" onClick={() => setSelectedPolaroid(null)} aria-label="Cerrar foto">
-              <X aria-hidden size={20} weight="bold" />
-            </button>
-            <div className="lightbox-image-wrap">
-              <Image
-                src={selectedPolaroid.image.secureUrl}
-                alt={selectedPolaroid.image.altText || selectedPolaroid.memoryTitle}
-                fill
-                sizes="100vw"
-                className="lightbox-image"
-                priority
-              />
-            </div>
-            <figcaption>
-              <strong>{selectedPolaroid.memoryTitle}</strong>
-              <span>{formatPolaroidMeta(selectedPolaroid.memoryDate, selectedPolaroid.location)}</span>
-            </figcaption>
-          </motion.figure>
-        </div>
-      ) : null}
+            <motion.button
+              className="lightbox-backdrop"
+              type="button"
+              onClick={() => setSelectedPolaroid(null)}
+              aria-label="Cerrar visor"
+              initial={reduceMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={reduceMotion ? undefined : { opacity: 0 }}
+              transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+            />
+            <motion.figure
+              className="lightbox-photo-card"
+              initial={reduceMotion ? false : { opacity: 0, scale: 0.94, y: 28, rotateZ: -1.5 }}
+              animate={{ opacity: 1, scale: 1, y: 0, rotateZ: 0 }}
+              exit={reduceMotion ? undefined : { opacity: 0, scale: 0.98, y: 12, rotateZ: 0.6 }}
+              transition={{ type: "spring", stiffness: 190, damping: 22, mass: 0.82 }}
+            >
+              <button className="icon-button lightbox-close" type="button" onClick={() => setSelectedPolaroid(null)} aria-label="Cerrar foto">
+                <X aria-hidden size={20} weight="bold" />
+              </button>
+              <div className="lightbox-image-wrap">
+                <Image
+                  src={selectedPolaroid.image.secureUrl}
+                  alt={selectedPolaroid.image.altText || selectedPolaroid.memoryTitle}
+                  fill
+                  sizes="100vw"
+                  className="lightbox-image"
+                  priority
+                />
+              </div>
+              <figcaption>
+                <strong>{selectedPolaroid.memoryTitle}</strong>
+                <span>{formatPolaroidMeta(selectedPolaroid.memoryDate, selectedPolaroid.location)}</span>
+                {selectedPolaroid.description ? <p>{selectedPolaroid.description}</p> : null}
+              </figcaption>
+            </motion.figure>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </main>
   );
 }
@@ -384,7 +407,8 @@ function PageInner({
             </span>
             <span className="polaroid-caption">
               <strong>{polaroid.memoryTitle}</strong>
-              <span>{formatPolaroidMeta(polaroid.memoryDate, polaroid.location)}</span>
+              <span className="polaroid-caption-meta">{formatPolaroidMeta(polaroid.memoryDate, polaroid.location)}</span>
+              {polaroid.description ? <span className="polaroid-caption-note">{polaroid.description}</span> : null}
             </span>
           </button>
         ))}
