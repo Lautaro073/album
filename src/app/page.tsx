@@ -5,6 +5,7 @@ export const dynamic = "force-dynamic";
 type HomePageProps = {
   searchParams: Promise<{
     cover?: string | string[];
+    open?: string | string[];
   }>;
 };
 

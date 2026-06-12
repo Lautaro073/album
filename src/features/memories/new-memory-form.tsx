@@ -80,7 +80,7 @@ export function NewMemoryForm() {
           return;
         }
 
-        router.push("/album");
+        router.push("/album?open=1");
       } catch (unknownError) {
         setError(unknownError instanceof Error ? unknownError.message : "No pudimos guardar el recuerdo.");
         setStep("draft");

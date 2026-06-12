@@ -13,10 +13,11 @@ import type { PageFlip } from "page-flip";
 type AlbumExperienceProps = {
   memories: AlbumMemory[];
   coverPolaroid: AlbumPolaroid | null;
+  initiallyOpened?: boolean;
 };
 
-export function AlbumExperience({ memories, coverPolaroid }: AlbumExperienceProps) {
-  const [opened, setOpened] = useState(false);
+export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = false }: AlbumExperienceProps) {
+  const [opened, setOpened] = useState(initiallyOpened);
   const [currentPage, setCurrentPage] = useState(0);
   const [bookOrientation, setBookOrientation] = useState<"portrait" | "landscape">("landscape");
   const [selectedPolaroid, setSelectedPolaroid] = useState<AlbumPolaroid | null>(null);
