@@ -6,6 +6,7 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, ArrowRight, Plus, X } from "@phosphor-icons/react";
 import { buildPolaroidPages, type AlbumPolaroid, type AlbumPolaroidPage } from "@/features/album/polaroid-pages";
+import { getRelationshipMonths } from "@/features/album/relationship-months";
 import type { AlbumMemory } from "@/features/album/types";
 import type { PageFlip } from "page-flip";
 
@@ -24,6 +25,7 @@ export function AlbumExperience({ memories, coverPolaroid }: AlbumExperienceProp
   const flipFallbackRef = useRef<number | null>(null);
   const reduceMotion = useReducedMotion();
   const shouldReduceMotion = Boolean(reduceMotion);
+  const relationshipMonths = useMemo(() => getRelationshipMonths(), []);
   const pages = useMemo(() => buildPolaroidPages(memories), [memories]);
   const displayedPages = useMemo<Array<AlbumPolaroidPage | null>>(() => {
     if (pages.length === 0) {
@@ -51,12 +53,12 @@ export function AlbumExperience({ memories, coverPolaroid }: AlbumExperienceProp
 
       const pageFlip = new PageFlip(bookRef.current, {
         width: 360,
-        height: 460,
+        height: 500,
         size: "stretch",
         minWidth: 230,
         maxWidth: 560,
         minHeight: 230,
-        maxHeight: 620,
+        maxHeight: 660,
         drawShadow: true,
         flippingTime: 760,
         usePortrait: true,
@@ -141,7 +143,6 @@ export function AlbumExperience({ memories, coverPolaroid }: AlbumExperienceProp
     return (
       <main className="album-shell cover-intro-shell">
         <section className="cover-intro" aria-labelledby="cover-title">
-          <h1 id="cover-title">Nuestra historia</h1>
           <motion.button
             className="story-closed-book"
             type="button"
@@ -153,28 +154,56 @@ export function AlbumExperience({ memories, coverPolaroid }: AlbumExperienceProp
             aria-label="Abrir album"
           >
             <span className="cover-page-stack" aria-hidden />
+            <span className="cover-page-stack-top" aria-hidden />
+            <span className="cover-page-stack-bottom" aria-hidden />
             <span className="cover-ribbon" aria-hidden />
-            <span className="cover-corner cover-corner-top" aria-hidden />
-            <span className="cover-corner cover-corner-bottom" aria-hidden />
-            <span className="cover-names cover-name-top">Lautaro</span>
-            <span className="cover-feature-photo">
-              {coverPolaroid ? (
-                <Image
-                  src={coverPolaroid.image.secureUrl}
-                  alt={coverPolaroid.image.altText || coverPolaroid.memoryTitle}
-                  fill
-                  sizes="260px"
-                  className="cover-feature-image"
-                  priority
-                />
-              ) : (
-                <span className="cover-feature-empty" aria-hidden>
-                  <Plus size={30} weight="bold" />
+            <span className="cover-book-shadow" aria-hidden />
+            <span className="cover-board">
+              <span className="cover-corner cover-corner-tl" aria-hidden />
+              <span className="cover-corner cover-corner-tr" aria-hidden />
+              <span className="cover-corner cover-corner-bl" aria-hidden />
+              <span className="cover-corner cover-corner-br" aria-hidden />
+              <span className="cover-sparkle cover-sparkle-1" aria-hidden />
+              <span className="cover-sparkle cover-sparkle-2" aria-hidden />
+              <span className="cover-sparkle cover-sparkle-3" aria-hidden />
+              <span className="cover-sparkle cover-sparkle-4" aria-hidden />
+              <span className="cover-sparkle cover-sparkle-5" aria-hidden />
+              <span className="cover-memory-label">nuestro album</span>
+              <span className="cover-names-row">
+                <span className="cover-names cover-name-top">Lautaro</span>
+                <span className="cover-heart-wrap">
+                  <span className="cover-sticker cover-sticker-heart" aria-hidden>
+                    {relationshipMonths}
+                  </span>
+                  <span className="cover-sticker cover-sticker-note" aria-hidden>
+                    meses
+                  </span>
                 </span>
-              )}
+                <span className="cover-names cover-name-bottom">Luana</span>
+              </span>
+              <span className="cover-feature-photo">
+                {coverPolaroid ? (
+                  <span className="cover-feature-image-wrap">
+                    <Image
+                      src={coverPolaroid.image.secureUrl}
+                      alt={coverPolaroid.image.altText || coverPolaroid.memoryTitle}
+                      fill
+                      sizes="194px"
+                      className="cover-feature-image"
+                      priority
+                    />
+                  </span>
+                ) : (
+                  <span className="cover-feature-image-wrap">
+                    <span className="cover-feature-empty" aria-hidden>
+                      <Plus size={30} weight="bold" />
+                    </span>
+                  </span>
+                )}
+              </span>
+              <span className="cover-washi" aria-hidden />
+              <span className="cover-date">{relationshipMonths} meses juntos</span>
             </span>
-            <span className="cover-names cover-name-bottom">Luana</span>
-            {/* <span className="cover-date">17 meses</span> */}
           </motion.button>
         </section>
       </main>
@@ -185,7 +214,7 @@ export function AlbumExperience({ memories, coverPolaroid }: AlbumExperienceProp
     <main className="album-shell story-shell">
       <header className="story-header">
         <span className="topbar-spacer" aria-hidden />
-        <h1>Nuestra historia</h1>
+        <h1></h1>
         <Link className="icon-button" href="/album/new" aria-label="Nuevo recuerdo">
           <Plus aria-hidden size={20} weight="bold" />
         </Link>
@@ -304,7 +333,7 @@ function BookPage({
 }) {
   return (
     <div
-      className={`real-book-page real-book-page-${pageIndex % 2 === 0 ? "left" : "right"} ${activeWithoutFlip ? "real-book-page-active" : ""}`}
+      className={`real-book-page real-book-page-${pageIndex % 2 === 0 ? "left" : "right"} scrapbook-theme-${(pageIndex % 3) + 1} ${activeWithoutFlip ? "real-book-page-active" : ""}`}
     >
       <PageInner page={page} priority={priority} onSelectPolaroid={onSelectPolaroid} />
     </div>
@@ -324,9 +353,17 @@ function PageInner({
 
   return (
     <div className="page-inner">
+      <div className="scrapbook-layer" aria-hidden>
+        <span className="scrapbook-doodle scrapbook-doodle-stars" />
+        <span className="scrapbook-doodle scrapbook-doodle-heart" />
+        <span className="scrapbook-doodle scrapbook-doodle-line" />
+        <span className="scrapbook-washi scrapbook-washi-left" />
+        <span className="scrapbook-washi scrapbook-washi-right" />
+      </div>
       <div className="page-header">
         <span>{page ? `Hoja ${page.pageNumber}` : "Nueva hoja"}</span>
       </div>
+      <p className="page-hand-note">{page ? getPageNote(page.pageNumber) : "aca va el proximo recuerdo"}</p>
       <div className="polaroid-grid">
         {page?.polaroids.map((polaroid, polaroidIndex) => (
           <button
@@ -373,6 +410,11 @@ function PageInner({
       </div>
     </div>
   );
+}
+
+function getPageNote(pageNumber: number): string {
+  const notes = ["momentos que guardo", "un pedacito nuestro", "fotos con historia"];
+  return notes[(pageNumber - 1) % notes.length]!;
 }
 
 function formatPolaroidMeta(memoryDate: string | null, location: string): string {
