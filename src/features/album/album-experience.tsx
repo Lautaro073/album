@@ -17,6 +17,9 @@ type AlbumExperienceProps = {
   initiallyOpened?: boolean;
 };
 
+const POLAROID_IMAGE_SIZES = "(max-width: 640px) 180px, (max-width: 900px) 220px, 210px";
+const CLOUDINARY_UPLOAD_PATH = "/image/upload/";
+
 export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = false }: AlbumExperienceProps) {
   const [opened, setOpened] = useState(initiallyOpened);
   const [currentPage, setCurrentPage] = useState(0);
@@ -42,6 +45,12 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
     bookOrientation === "portrait" ? currentPage < displayedPages.length - 1 : currentPage < displayedPages.length - 2;
 
   useEffect(() => {
+    if (!opened && !shouldReduceMotion) {
+      void import("page-flip");
+    }
+  }, [opened, shouldReduceMotion]);
+
+  useEffect(() => {
     if (!opened || shouldReduceMotion || !bookRef.current || pageFlipRef.current) {
       return;
     }
@@ -53,6 +62,7 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
         return;
       }
 
+      const tuneForTouchDevice = shouldTuneFlipForTouchDevice();
       const pageFlip = new PageFlip(bookRef.current, {
         width: 360,
         height: 500,
@@ -61,18 +71,18 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
         maxWidth: 560,
         minHeight: 230,
         maxHeight: 660,
-        drawShadow: true,
-        flippingTime: 760,
+        drawShadow: !tuneForTouchDevice,
+        flippingTime: tuneForTouchDevice ? 620 : 760,
         usePortrait: true,
         startZIndex: 30,
         autoSize: true,
-        maxShadowOpacity: 0.34,
+        maxShadowOpacity: tuneForTouchDevice ? 0.16 : 0.34,
         showCover: false,
         mobileScrollSupport: true,
         swipeDistance: 24,
         clickEventForward: true,
         useMouseEvents: true,
-        showPageCorners: true,
+        showPageCorners: !tuneForTouchDevice,
         disableFlipByClick: true,
       });
 
@@ -253,7 +263,7 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
                 key={page?.id ?? `blank-page-${pageIndex}`}
                 page={page}
                 pageIndex={pageIndex}
-                priority={currentPage <= 1}
+                priority={isPageInCurrentView(pageIndex, currentPage, bookOrientation)}
                 activeWithoutFlip={shouldReduceMotion && pageIndex === currentPage}
                 onSelectPolaroid={setSelectedPolaroid}
               />
@@ -397,12 +407,13 @@ function PageInner({
           >
             <span className="polaroid-image-wrap">
               <Image
-                src={polaroid.image.secureUrl}
+                src={getPolaroidImageSrc(polaroid.image.secureUrl)}
                 alt={polaroid.image.altText || polaroid.memoryTitle}
                 fill
-                sizes="(min-width: 900px) 210px, 42vw"
+                sizes={POLAROID_IMAGE_SIZES}
                 className="polaroid-image"
                 priority={priority && polaroidIndex < 2}
+                unoptimized
               />
             </span>
             <span className="polaroid-caption">
@@ -432,6 +443,27 @@ function PageInner({
       </div>
     </div>
   );
+}
+
+function isPageInCurrentView(pageIndex: number, currentPage: number, bookOrientation: "portrait" | "landscape"): boolean {
+  if (bookOrientation === "portrait") {
+    return pageIndex === currentPage;
+  }
+
+  const spreadStart = currentPage % 2 === 0 ? currentPage : currentPage - 1;
+  return pageIndex === spreadStart || pageIndex === spreadStart + 1;
+}
+
+function shouldTuneFlipForTouchDevice(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 700px), (pointer: coarse)").matches;
+}
+
+function getPolaroidImageSrc(src: string): string {
+  if (!src.includes(CLOUDINARY_UPLOAD_PATH)) {
+    return src;
+  }
+
+  return src.replace(CLOUDINARY_UPLOAD_PATH, `${CLOUDINARY_UPLOAD_PATH}f_auto,q_auto:eco,c_fill,w_420,h_520/`);
 }
 
 function getPageNote(pageNumber: number): string {
