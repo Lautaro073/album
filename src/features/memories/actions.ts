@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { validateMemoryDraft, type MemoryDraft } from "@/features/memories/validation";
+import { sendMemoryCreatedNotification } from "@/features/notifications/web-push";
 import { createSupabaseServiceClient } from "@/lib/supabase/server";
 
 export type CreateMemoryResult =
@@ -62,5 +63,13 @@ export async function createMemoryAction(draft: MemoryDraft): Promise<CreateMemo
   }
 
   revalidatePath("/album");
+  if (validation.data.actorName) {
+    await sendMemoryCreatedNotification({
+      actorName: validation.data.actorName,
+      memoryId: memory.id,
+      memoryTitle: validation.data.title,
+    });
+  }
+
   return { success: true, memoryId: memory.id };
 }

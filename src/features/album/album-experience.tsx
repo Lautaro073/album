@@ -8,6 +8,7 @@ import { ArrowLeft, ArrowRight, Plus, X } from "@phosphor-icons/react";
 import { buildPolaroidPages, type AlbumPolaroid, type AlbumPolaroidPage } from "@/features/album/polaroid-pages";
 import { getRelationshipMonths } from "@/features/album/relationship-months";
 import { turnPageWithAlbumAnimation } from "@/features/album/page-turning";
+import { PushNotificationButton } from "@/features/notifications/push-notification-button";
 import type { AlbumMemory } from "@/features/album/types";
 import type { PageFlip } from "page-flip";
 
@@ -224,9 +225,12 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
       <header className="story-header">
         <span className="topbar-spacer" aria-hidden />
         <h1></h1>
-        <Link className="icon-button" href="/album/new" aria-label="Nuevo recuerdo">
-          <Plus aria-hidden size={20} weight="bold" />
-        </Link>
+        <div className="story-header-actions">
+          <PushNotificationButton />
+          <Link className="icon-button" href="/album/new" aria-label="Nuevo recuerdo">
+            <Plus aria-hidden size={20} weight="bold" />
+          </Link>
+        </div>
       </header>
 
       <motion.section

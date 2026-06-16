@@ -7,6 +7,8 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Camera, Check, ImageSquare, SpinnerGap, X } from "@phosphor-icons/react";
 import { createMemoryAction } from "@/features/memories/actions";
 import { uploadImagesToCloudinary } from "@/features/memories/cloudinary-client";
+import { albumOwnerStorageKey } from "@/features/notifications/push-notification-button";
+import type { AlbumOwner } from "@/features/notifications/types";
 import type { UploadedImage } from "@/features/memories/validation";
 
 type Step = "draft" | "confirm";
@@ -20,6 +22,14 @@ export function NewMemoryForm() {
   const [memoryDate, setMemoryDate] = useState("");
   const [location, setLocation] = useState("");
   const [error, setError] = useState("");
+  const [actorName] = useState<AlbumOwner | undefined>(() => {
+    if (typeof window === "undefined") {
+      return undefined;
+    }
+
+    const storedOwner = window.localStorage.getItem(albumOwnerStorageKey);
+    return storedOwner === "Lautaro" || storedOwner === "Luana" ? storedOwner : undefined;
+  });
   const [isPending, startTransition] = useTransition();
 
   const previews = useMemo(
@@ -71,6 +81,7 @@ export function NewMemoryForm() {
           description,
           memoryDate,
           location,
+          actorName,
           images,
         });
 

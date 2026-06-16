@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { albumOwners } from "@/features/notifications/types";
 
 export const uploadedImageSchema = z.object({
   publicId: z.string().min(1),
@@ -12,6 +13,7 @@ export const memoryDraftSchema = z.object({
   description: z.string().trim().optional().default(""),
   memoryDate: z.string().trim().optional().default(""),
   location: z.string().trim().optional().default(""),
+  actorName: z.enum(albumOwners).optional(),
   images: z.array(uploadedImageSchema).min(1, "Sube al menos una foto para guardar el recuerdo."),
 });
 

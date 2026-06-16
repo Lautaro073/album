@@ -114,6 +114,38 @@ export type Database = {
           },
         ];
       };
+      push_subscriptions: {
+        Row: {
+          id: string;
+          owner_name: "Lautaro" | "Luana";
+          endpoint: string;
+          p256dh: string;
+          auth: string;
+          user_agent: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          owner_name: "Lautaro" | "Luana";
+          endpoint: string;
+          p256dh: string;
+          auth: string;
+          user_agent?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          owner_name?: "Lautaro" | "Luana";
+          endpoint?: string;
+          p256dh?: string;
+          auth?: string;
+          user_agent?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
     Functions: Record<string, never>;

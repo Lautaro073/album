@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Caveat, Geist, Geist_Mono } from "next/font/google";
-import { ServiceWorkerCleanup } from "@/app/service-worker-cleanup";
 import "./globals.css";
 
 const geist = Geist({
@@ -38,7 +37,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <link rel="dns-prefetch" href="https://res.cloudinary.com" />
       </head>
       <body>
-        <ServiceWorkerCleanup />
         {children}
       </body>
     </html>

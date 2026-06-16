@@ -1142,6 +1142,62 @@ h2 {
   width: 48px;
 }
 
+.story-header-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.notification-button-subscribed {
+  color: var(--accent);
+}
+
+.notification-dialog-backdrop {
+  position: fixed;
+  z-index: 90;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(22 13 17 / 42%);
+}
+
+.notification-dialog {
+  position: relative;
+  display: grid;
+  gap: 18px;
+  width: min(100%, 390px);
+  border: 1px solid rgb(255 255 255 / 70%);
+  border-radius: 24px;
+  padding: 24px;
+  background: rgb(255 252 247 / 96%);
+  box-shadow: 0 24px 70px rgb(42 28 32 / 24%);
+}
+
+.notification-dialog-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.notification-dialog h2 {
+  margin: 4px 40px 8px 0;
+  font-size: 1.7rem;
+  line-height: 1;
+}
+
+.notification-dialog p {
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.notification-owner-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
 .memory-stage {
   perspective: 1000px;
   padding-bottom: 92px;
@@ -2248,7 +2304,7 @@ h2 {
   }
 
   .story-header {
-    grid-template-columns: 40px minmax(0, 1fr) 40px;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
   }
 
   .story-header h1 {
@@ -2259,6 +2315,10 @@ h2 {
     width: 40px;
     min-width: 40px;
     min-height: 40px;
+  }
+
+  .story-header-actions {
+    gap: 6px;
   }
 
   .real-book {
