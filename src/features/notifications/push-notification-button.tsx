@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bell, BellRinging, X } from "@phosphor-icons/react";
 import { albumOwners, type AlbumOwner } from "@/features/notifications/types";
 
@@ -32,7 +32,7 @@ export function PushNotificationButton() {
   });
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [message, setMessage] = useState("");
-  const [isPending, startTransition] = useTransition();
+  const [isSubscribing, setIsSubscribing] = useState(false);
 
   const statusLabel = useMemo(() => {
     if (status === "subscribed" && ownerName) {
@@ -76,56 +76,21 @@ export function PushNotificationButton() {
 
   function subscribe(nextOwnerName: AlbumOwner) {
     setOwnerName(nextOwnerName);
-    setMessage("");
-    startTransition(async () => {
-      try {
-        if (!vapidPublicKey) {
-          setStatus("missing-config");
-          setMessage("Faltan las VAPID keys en Vercel.");
-          return;
-        }
+    setIsSubscribing(true);
+    setMessage("Activando notificaciones...");
 
-        const permission = await Notification.requestPermission();
-        if (permission !== "granted") {
-          setStatus("denied");
-          setMessage("No se pudo activar porque el permiso quedo bloqueado.");
-          return;
-        }
-
-        const registration = await navigator.serviceWorker.register("/sw.js");
-        const subscription =
-          (await registration.pushManager.getSubscription()) ??
-          (await registration.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-          }));
-
-        const response = await fetch("/api/push/subscribe", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            ownerName: nextOwnerName,
-            subscription: subscription.toJSON(),
-          }),
-        });
-
-        const result = (await response.json()) as { error?: string };
-
-        if (!response.ok) {
-          throw new Error(result.error ?? "No pudimos guardar la suscripcion.");
-        }
-
+    void activatePushNotifications(nextOwnerName)
+      .then(() => {
         window.localStorage.setItem(albumOwnerStorageKey, nextOwnerName);
         setStatus("subscribed");
         setMessage(`Listo. Este celular recibe notificaciones como ${nextOwnerName}.`);
         setIsDialogOpen(false);
-      } catch (error) {
-        setStatus("error");
+      })
+      .catch((error) => {
+        setStatus(error instanceof PermissionDeniedError ? "denied" : "error");
         setMessage(error instanceof Error ? error.message : "No pudimos activar las notificaciones.");
-      }
-    });
+      })
+      .finally(() => setIsSubscribing(false));
   }
 
   return (
@@ -154,7 +119,7 @@ export function PushNotificationButton() {
 
             <div className="notification-owner-grid">
               {albumOwners.map((name) => (
-                <button className="secondary-button" type="button" key={name} onClick={() => subscribe(name)} disabled={isPending}>
+                <button className="secondary-button" type="button" key={name} onClick={() => subscribe(name)} disabled={isSubscribing}>
                   {name}
                 </button>
               ))}
@@ -166,6 +131,49 @@ export function PushNotificationButton() {
       ) : null}
     </>
   );
+}
+
+async function activatePushNotifications(ownerName: AlbumOwner) {
+  if (!vapidPublicKey) {
+    throw new Error("Faltan las VAPID keys en Vercel.");
+  }
+
+  const permission = await withTimeout(Notification.requestPermission(), "El permiso de notificaciones no respondio. Proba cerrando y abriendo la app.");
+  if (permission !== "granted") {
+    throw new PermissionDeniedError("No se pudo activar porque el permiso quedo bloqueado.");
+  }
+
+  await navigator.serviceWorker.register("/sw.js");
+  const registration = await withTimeout(navigator.serviceWorker.ready, "El service worker no termino de activarse. Proba recargar la app.");
+  const subscription =
+    (await registration.pushManager.getSubscription()) ??
+    (await withTimeout(
+      registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+      }),
+      "El navegador no completo la suscripcion push. Proba desde Chrome o instalando la app.",
+    ));
+
+  const response = await withTimeout(
+    fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        ownerName,
+        subscription: subscription.toJSON(),
+      }),
+    }),
+    "No pudimos guardar la suscripcion. Revisa la conexion e intenta de nuevo.",
+  );
+
+  const result = (await response.json()) as { error?: string };
+
+  if (!response.ok) {
+    throw new Error(result.error ?? "No pudimos guardar la suscripcion.");
+  }
 }
 
 function urlBase64ToUint8Array(value: string): ArrayBuffer {
@@ -180,3 +188,16 @@ function urlBase64ToUint8Array(value: string): ArrayBuffer {
 
   return output.buffer as ArrayBuffer;
 }
+
+function withTimeout<T>(promise: Promise<T>, errorMessage: string, timeoutMs = 20000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => reject(new Error(errorMessage)), timeoutMs);
+
+    promise
+      .then(resolve)
+      .catch(reject)
+      .finally(() => window.clearTimeout(timeout));
+  });
+}
+
+class PermissionDeniedError extends Error {}
