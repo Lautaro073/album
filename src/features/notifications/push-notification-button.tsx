@@ -70,7 +70,7 @@ export function PushNotificationButton() {
   }, []);
 
   function openDialog() {
-    setMessage("");
+    setMessage(getIosInstallMessage() ?? "");
     setIsDialogOpen(true);
   }
 
@@ -134,13 +134,18 @@ export function PushNotificationButton() {
 }
 
 async function activatePushNotifications(ownerName: AlbumOwner) {
+  const iosInstallMessage = getIosInstallMessage();
+  if (iosInstallMessage) {
+    throw new Error(iosInstallMessage);
+  }
+
   if (!vapidPublicKey) {
     throw new Error("Faltan las VAPID keys en Vercel.");
   }
 
   const permission = await withTimeout(Notification.requestPermission(), "El permiso de notificaciones no respondio. Proba cerrando y abriendo la app.");
   if (permission !== "granted") {
-    throw new PermissionDeniedError("No se pudo activar porque el permiso quedo bloqueado.");
+    throw new PermissionDeniedError(getDeniedPermissionMessage());
   }
 
   await navigator.serviceWorker.register("/sw.js");
@@ -201,3 +206,29 @@ function withTimeout<T>(promise: Promise<T>, errorMessage: string, timeoutMs = 2
 }
 
 class PermissionDeniedError extends Error {}
+
+function getDeniedPermissionMessage() {
+  if (isIos()) {
+    return "iOS dejo las notificaciones bloqueadas para esta app. Borra el icono de inicio, agregalo de nuevo desde Safari y volve a intentar.";
+  }
+
+  return "No se pudo activar porque el permiso quedo bloqueado.";
+}
+
+function getIosInstallMessage() {
+  if (!isIos() || isStandaloneWebApp()) {
+    return null;
+  }
+
+  return "En iPhone tenes que abrir el album desde el icono agregado a Inicio. Desde Safari normal iOS bloquea las notificaciones.";
+}
+
+function isStandaloneWebApp() {
+  const standaloneNavigator = window.navigator as Navigator & { standalone?: boolean };
+
+  return window.matchMedia("(display-mode: standalone)").matches || Boolean(standaloneNavigator.standalone);
+}
+
+function isIos() {
+  return /iPad|iPhone|iPod/.test(window.navigator.userAgent) || (window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1);
+}
