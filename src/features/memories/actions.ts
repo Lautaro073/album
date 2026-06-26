@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { validateMemoryDraft, type MemoryDraft } from "@/features/memories/validation";
 import { sendMemoryCreatedNotification } from "@/features/notifications/web-push";
-import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import { getFirebaseDb } from "@/lib/firebase/admin";
 
 export type CreateMemoryResult =
   | { success: true; memoryId: string }
@@ -16,60 +16,42 @@ export async function createMemoryAction(draft: MemoryDraft): Promise<CreateMemo
     return { success: false, error: validation.error };
   }
 
-  const supabase = createSupabaseServiceClient();
+  const db = getFirebaseDb();
+  const memoryRef = db.collection("memories").doc();
 
-  const { data: lastMemory, error: sortError } = await supabase
-    .from("memories")
-    .select("sort_order")
-    .order("sort_order", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (sortError) {
-    return { success: false, error: sortError.message };
-  }
-
-  const sortOrder = (lastMemory?.sort_order ?? -1) + 1;
-  const { data: memory, error: memoryError } = await supabase
-    .from("memories")
-    .insert({
+  try {
+    const lastMemory = await db.collection("memories").orderBy("sortOrder", "desc").limit(1).get();
+    const sortOrder = (lastMemory.docs[0]?.data().sortOrder ?? -1) + 1;
+    await memoryRef.set({
       title: validation.data.title,
       description: validation.data.description,
-      memory_date: validation.data.memoryDate || null,
+      memoryDate: validation.data.memoryDate || null,
       location: validation.data.location,
-      sort_order: sortOrder,
-    })
-    .select("id")
-    .single();
-
-  if (memoryError) {
-    return { success: false, error: memoryError.message };
-  }
-
-  const imageRows = validation.data.images.map((image, index) => ({
-    memory_id: memory.id,
-    cloudinary_public_id: image.publicId,
-    secure_url: image.secureUrl,
-    width: image.width,
-    height: image.height,
-    alt_text: validation.data.title,
-    sort_order: index,
-  }));
-
-  const { error: imageError } = await supabase.from("memory_images").insert(imageRows);
-
-  if (imageError) {
-    return { success: false, error: imageError.message };
+      sortOrder,
+      createdAt: new Date().toISOString(),
+      // ponytail: embedded images are fine for this album; split to a subcollection if Firestore doc size ever matters.
+      images: validation.data.images.map((image, index) => ({
+        id: `${memoryRef.id}-${index}`,
+        publicId: image.publicId,
+        secureUrl: image.secureUrl,
+        width: image.width,
+        height: image.height,
+        altText: validation.data.title,
+        sortOrder: index,
+      })),
+    });
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "No pudimos guardar el recuerdo." };
   }
 
   revalidatePath("/album");
   if (validation.data.actorName) {
     await sendMemoryCreatedNotification({
       actorName: validation.data.actorName,
-      memoryId: memory.id,
+      memoryId: memoryRef.id,
       memoryTitle: validation.data.title,
-    });
+    }).catch(() => undefined);
   }
 
-  return { success: true, memoryId: memory.id };
+  return { success: true, memoryId: memoryRef.id };
 }

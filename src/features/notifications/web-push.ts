@@ -1,5 +1,5 @@
 import webpush, { type PushSubscription } from "web-push";
-import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import { getFirebaseDb } from "@/lib/firebase/admin";
 import { getOptionalEnv } from "@/lib/env";
 import { getNotificationRecipient, type AlbumOwner } from "@/features/notifications/types";
 
@@ -37,13 +37,9 @@ export async function sendMemoryCreatedNotification({
   }
 
   const recipientName = getNotificationRecipient(actorName);
-  const supabase = createSupabaseServiceClient();
-  const { data: subscriptions, error } = await supabase
-    .from("push_subscriptions")
-    .select("id, endpoint, p256dh, auth")
-    .eq("owner_name", recipientName);
+  const snapshot = await getFirebaseDb().collection("pushSubscriptions").where("ownerName", "==", recipientName).get();
 
-  if (error || !subscriptions?.length) {
+  if (snapshot.empty) {
     return;
   }
 
@@ -54,7 +50,8 @@ export async function sendMemoryCreatedNotification({
   });
 
   await Promise.allSettled(
-    subscriptions.map(async (subscription) => {
+    snapshot.docs.map(async (document) => {
+      const subscription = document.data();
       const pushSubscription: PushSubscription = {
         endpoint: subscription.endpoint,
         keys: {
@@ -67,7 +64,7 @@ export async function sendMemoryCreatedNotification({
         await webpush.sendNotification(pushSubscription, payload);
       } catch (error) {
         if (isGonePushSubscription(error)) {
-          await supabase.from("push_subscriptions").delete().eq("id", subscription.id);
+          await document.ref.delete();
         }
       }
     }),

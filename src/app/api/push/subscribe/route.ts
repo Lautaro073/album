@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import { createHash } from "node:crypto";
+import { getFirebaseDb } from "@/lib/firebase/admin";
 import { isAlbumOwner } from "@/features/notifications/types";
 
 type SubscribeRequest = {
@@ -28,21 +29,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "La suscripcion push no es valida." }, { status: 400 });
   }
 
-  const supabase = createSupabaseServiceClient();
-  const { error } = await supabase.from("push_subscriptions").upsert(
-    {
-      owner_name: body.ownerName,
-      endpoint,
-      p256dh,
-      auth,
-      user_agent: request.headers.get("user-agent") ?? "",
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "endpoint" },
-  );
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  try {
+    const id = createHash("sha256").update(endpoint).digest("hex");
+    await getFirebaseDb().collection("pushSubscriptions").doc(id).set(
+      {
+        ownerName: body.ownerName,
+        endpoint,
+        p256dh,
+        auth,
+        userAgent: request.headers.get("user-agent") ?? "",
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "No pudimos guardar la suscripcion." }, { status: 500 });
   }
 
   return NextResponse.json({ success: true });

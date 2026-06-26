@@ -5,7 +5,7 @@ Album digital mobile-first para guardar recuerdos de pareja con fotos, descripci
 ## Stack
 
 - Next.js App Router + TypeScript strict
-- Supabase Postgres
+- Firebase Firestore
 - Cloudinary signed uploads
 - Tailwind v4 + Motion
 - Vercel-ready
@@ -14,13 +14,16 @@ Album digital mobile-first para guardar recuerdos de pareja con fotos, descripci
 
 1. Copia `.env.example` a `.env.local`.
 2. Completa:
-   - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`
+   - `FIREBASE_PROJECT_ID`
+   - `FIREBASE_CLIENT_EMAIL`
+   - `FIREBASE_PRIVATE_KEY`
    - `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`
    - `CLOUDINARY_API_KEY`
    - `CLOUDINARY_API_SECRET`
+   - `NEXT_PUBLIC_VAPID_PUBLIC_KEY`
+   - `VAPID_PRIVATE_KEY`
 3. En Cloudinary no uses unsigned upload presets. La app firma cada upload desde `/api/cloudinary/signature`.
-4. Aplica las migraciones de `supabase/migrations` al proyecto Supabase `Album` (`xrjcujsfwfclousbpwxn`).
+4. En Firestore no hace falta crear tablas: la app usa las colecciones `memories` y `pushSubscriptions`.
 
 ## Scripts
 

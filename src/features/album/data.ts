@@ -1,57 +1,48 @@
 import type { AlbumMemory } from "@/features/album/types";
-import { createSupabaseServiceClient } from "@/lib/supabase/server";
+import { getFirebaseDb } from "@/lib/firebase/admin";
 
 type MemoryRow = {
   id: string;
   title: string;
   description: string;
-  memory_date: string | null;
+  memoryDate: string | null;
   location: string;
-  sort_order: number;
-  created_at: string;
-  memory_images: {
+  sortOrder: number;
+  createdAt: string;
+  images: {
     id: string;
-    cloudinary_public_id: string;
-    secure_url: string;
+    publicId: string;
+    secureUrl: string;
     width: number;
     height: number;
-    alt_text: string;
-    sort_order: number;
+    altText: string;
+    sortOrder: number;
   }[];
 };
 
 export async function getAlbumMemories(): Promise<AlbumMemory[]> {
-  const supabase = createSupabaseServiceClient();
-  const { data, error } = await supabase
-    .from("memories")
-    .select(
-      "id,title,description,memory_date,location,sort_order,created_at,memory_images(id,cloudinary_public_id,secure_url,width,height,alt_text,sort_order)",
-    )
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: true })
-    .returns<MemoryRow[]>();
+  const snapshot = await getFirebaseDb().collection("memories").orderBy("sortOrder").get();
+  const memories = snapshot.docs
+    .map((document) => ({ id: document.id, ...document.data() }) as MemoryRow)
+    .sort((left, right) => left.sortOrder - right.sortOrder || left.createdAt.localeCompare(right.createdAt));
 
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  return (data ?? []).map((memory) => ({
+  return memories.map((memory) => ({
     id: memory.id,
     title: memory.title,
     description: memory.description,
-    memoryDate: memory.memory_date,
+    memoryDate: memory.memoryDate,
     location: memory.location,
-    sortOrder: memory.sort_order,
-    createdAt: memory.created_at,
-    images: memory.memory_images
+    sortOrder: memory.sortOrder,
+    createdAt: memory.createdAt,
+    images: memory.images
       .map((image) => ({
         id: image.id,
-        publicId: image.cloudinary_public_id,
-        secureUrl: image.secure_url,
+        publicId: image.publicId,
+        secureUrl: image.secureUrl,
         width: image.width,
         height: image.height,
-        altText: image.alt_text,
-        sortOrder: image.sort_order,
+        altText: image.altText,
+        sortOrder: image.sortOrder,
       }))
       .sort((left, right) => left.sortOrder - right.sortOrder),
   }));
