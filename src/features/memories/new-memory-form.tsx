@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Camera, Check, ImageSquare, SpinnerGap, X } from "@phosphor-icons/react";
 import { createMemoryAction } from "@/features/memories/actions";
 import { uploadImagesToCloudinary } from "@/features/memories/cloudinary-client";
-import { albumOwnerStorageKey } from "@/features/notifications/push-notification-button";
+import { albumOwnerStorageKey } from "@/features/notifications/types";
 import type { AlbumOwner } from "@/features/notifications/types";
 import type { UploadedImage } from "@/features/memories/validation";
 

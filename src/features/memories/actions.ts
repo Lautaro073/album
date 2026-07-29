@@ -38,6 +38,7 @@ export async function createMemoryAction(draft: MemoryDraft): Promise<CreateMemo
         height: image.height,
         altText: validation.data.title,
         sortOrder: index,
+        reactions: {},
       })),
     });
   } catch (error) {

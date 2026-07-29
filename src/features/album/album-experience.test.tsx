@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AlbumExperience } from "./album-experience";
 import type { AlbumMemory } from "./types";
@@ -28,6 +28,7 @@ function makeMemory(id: number, description = ""): AlbumMemory {
         height: 1000,
         altText: `Foto ${id}`,
         sortOrder: 0,
+        reactions: {},
       },
     ],
   };
@@ -67,6 +68,19 @@ describe("AlbumExperience", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Recuerdo 1" })).not.toBeInTheDocument();
     });
+  });
+
+  it("opens emoji reactions on long press without opening the photo", () => {
+    vi.useFakeTimers();
+    render(<AlbumExperience memories={[makeMemory(1)]} coverPolaroid={null} initiallyOpened />);
+
+    const polaroid = screen.getByRole("button", { name: /ver foto recuerdo 1/i });
+    fireEvent.pointerDown(polaroid, { button: 0, clientX: 120, clientY: 280 });
+    act(() => vi.advanceTimersByTime(420));
+
+    expect(screen.getByRole("dialog", { name: /reaccionar a recuerdo 1/i })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Recuerdo 1" })).not.toBeInTheDocument();
+    vi.useRealTimers();
   });
 
   it("shows memory comments on polaroids and in the photo viewer", () => {

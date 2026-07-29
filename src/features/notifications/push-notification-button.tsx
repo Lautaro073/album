@@ -2,9 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Bell, BellRinging, X } from "@phosphor-icons/react";
-import { albumOwners, type AlbumOwner } from "@/features/notifications/types";
-
-export const albumOwnerStorageKey = "album:push-owner";
+import { albumOwners, albumOwnerStorageKey, type AlbumOwner } from "@/features/notifications/types";
 
 type PushStatus = "unsupported" | "idle" | "subscribed" | "denied" | "missing-config" | "error";
 

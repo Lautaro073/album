@@ -2,13 +2,29 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowLeft, ArrowRight, Plus, X } from "@phosphor-icons/react";
 import { buildPolaroidPages, type AlbumPolaroid, type AlbumPolaroidPage } from "@/features/album/polaroid-pages";
 import { getRelationshipMonths } from "@/features/album/relationship-months";
 import { turnPageWithAlbumAnimation } from "@/features/album/page-turning";
 import { PushNotificationButton } from "@/features/notifications/push-notification-button";
+import { albumOwners, albumOwnerStorageKey, type AlbumOwner } from "@/features/notifications/types";
+import {
+  normalizePhotoReactions,
+  reactionEmojis,
+  togglePhotoReaction,
+  type PhotoReactions,
+  type ReactionEmoji,
+} from "@/features/reactions/model";
 import type { AlbumMemory } from "@/features/album/types";
 import type { PageFlip } from "page-flip";
 
@@ -20,12 +36,25 @@ type AlbumExperienceProps = {
 
 const POLAROID_IMAGE_SIZES = "(max-width: 640px) 180px, (max-width: 900px) 220px, 210px";
 const CLOUDINARY_UPLOAD_PATH = "/image/upload/";
+const LONG_PRESS_MS = 420;
+
+type ReactionTarget = {
+  polaroid: AlbumPolaroid;
+  x: number;
+  y: number;
+  placement: "above" | "below";
+};
 
 export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = false }: AlbumExperienceProps) {
   const [opened, setOpened] = useState(initiallyOpened);
   const [currentPage, setCurrentPage] = useState(0);
   const [bookOrientation, setBookOrientation] = useState<"portrait" | "landscape">("landscape");
   const [selectedPolaroid, setSelectedPolaroid] = useState<AlbumPolaroid | null>(null);
+  const [reactionTarget, setReactionTarget] = useState<ReactionTarget | null>(null);
+  const [reactionOwner, setReactionOwner] = useState<AlbumOwner | null>(getStoredAlbumOwner);
+  const [reactionOverrides, setReactionOverrides] = useState<Record<string, PhotoReactions>>({});
+  const [reactionError, setReactionError] = useState("");
+  const [isSavingReaction, setIsSavingReaction] = useState(false);
   const bookRef = useRef<HTMLDivElement | null>(null);
   const pageFlipRef = useRef<PageFlip | null>(null);
   const flipFallbackRef = useRef<number | null>(null);
@@ -146,6 +175,66 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
 
       flipFallbackRef.current = null;
     }, 840);
+  }
+
+  function openReactionPicker(polaroid: AlbumPolaroid, point: { x: number; y: number }) {
+    const pickerHalfWidth = Math.min(158, (window.innerWidth - 24) / 2);
+
+    setReactionError("");
+    setReactionTarget({
+      polaroid,
+      x: Math.max(pickerHalfWidth + 12, Math.min(window.innerWidth - pickerHalfWidth - 12, point.x)),
+      y: point.y,
+      placement: point.y > 170 ? "above" : "below",
+    });
+  }
+
+  function chooseReactionOwner(owner: AlbumOwner) {
+    window.localStorage.setItem(albumOwnerStorageKey, owner);
+    setReactionOwner(owner);
+  }
+
+  async function saveReaction(emoji: ReactionEmoji) {
+    if (!reactionTarget || !reactionOwner || isSavingReaction) {
+      return;
+    }
+
+    const polaroid = reactionTarget.polaroid;
+    const previous = reactionOverrides[polaroid.id] ?? polaroid.image.reactions;
+    const optimistic = togglePhotoReaction(previous, reactionOwner, emoji);
+
+    setReactionOverrides((current) => ({ ...current, [polaroid.id]: optimistic }));
+    setReactionError("");
+    setIsSavingReaction(true);
+
+    try {
+      const response = await fetch("/api/reactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          memoryId: polaroid.memoryId,
+          imageId: polaroid.image.id,
+          ownerName: reactionOwner,
+          emoji,
+        }),
+      });
+      const result = (await response.json()) as { reactions?: unknown; error?: string };
+
+      if (!response.ok) {
+        throw new Error(result.error ?? "No pudimos guardar la reaccion.");
+      }
+
+      setReactionOverrides((current) => ({
+        ...current,
+        [polaroid.id]: normalizePhotoReactions(result.reactions),
+      }));
+      setReactionTarget(null);
+    } catch (error) {
+      setReactionOverrides((current) => ({ ...current, [polaroid.id]: previous }));
+      setReactionError(error instanceof Error ? error.message : "No pudimos guardar la reaccion.");
+    } finally {
+      setIsSavingReaction(false);
+    }
   }
 
   if (!opened) {
@@ -270,6 +359,8 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
                 priority={isPageInCurrentView(pageIndex, currentPage, bookOrientation)}
                 activeWithoutFlip={shouldReduceMotion && pageIndex === currentPage}
                 onSelectPolaroid={setSelectedPolaroid}
+                onReactToPolaroid={openReactionPicker}
+                reactionOverrides={reactionOverrides}
               />
             ))}
           </div>
@@ -297,6 +388,86 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
           <ArrowRight aria-hidden size={18} weight="bold" />
         </button>
       </nav>
+
+      <AnimatePresence>
+        {reactionTarget ? (
+          <>
+            <motion.button
+              className="reaction-picker-backdrop"
+              type="button"
+              aria-label="Cerrar reacciones"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                setReactionTarget(null);
+              }}
+              initial={reduceMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={reduceMotion ? undefined : { opacity: 0 }}
+            />
+            <motion.div
+              className={`reaction-picker-position reaction-picker-position-${reactionTarget.placement}`}
+              style={{ left: reactionTarget.x, top: reactionTarget.y }}
+              initial={false}
+              animate={{ opacity: 1 }}
+              exit={reduceMotion ? undefined : { opacity: 0 }}
+            >
+              <motion.div
+                className="reaction-picker"
+                role="dialog"
+                aria-label={`Reaccionar a ${reactionTarget.polaroid.memoryTitle}`}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => event.stopPropagation()}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    setReactionTarget(null);
+                  }
+                }}
+                initial={reduceMotion ? false : { opacity: 0, scale: 0.82, y: reactionTarget.placement === "above" ? 8 : -8 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={reduceMotion ? undefined : { opacity: 0, scale: 0.9 }}
+                transition={{ type: "spring", stiffness: 430, damping: 27, mass: 0.62 }}
+              >
+                {reactionOwner ? (
+                  <>
+                    <span className="reaction-picker-owner">Reaccion de {reactionOwner}</span>
+                    <div className="reaction-emoji-row">
+                      {reactionEmojis.map((emoji) => (
+                        <button
+                          className={
+                            (reactionOverrides[reactionTarget.polaroid.id] ?? reactionTarget.polaroid.image.reactions)[reactionOwner] === emoji
+                              ? "reaction-emoji reaction-emoji-selected"
+                              : "reaction-emoji"
+                          }
+                          type="button"
+                          key={emoji}
+                          onClick={() => void saveReaction(emoji)}
+                          disabled={isSavingReaction}
+                          aria-label={`Reaccionar con ${emoji}`}
+                        >
+                          {emoji}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <span className="reaction-picker-owner">¿Quien sos?</span>
+                    <div className="reaction-owner-row">
+                      {albumOwners.map((owner) => (
+                        <button className="reaction-owner-button" type="button" key={owner} onClick={() => chooseReactionOwner(owner)}>
+                          {owner}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {reactionError ? <span className="reaction-picker-error">{reactionError}</span> : null}
+              </motion.div>
+            </motion.div>
+          </>
+        ) : null}
+      </AnimatePresence>
 
       <AnimatePresence>
         {selectedPolaroid ? (
@@ -359,18 +530,28 @@ function BookPage({
   priority,
   activeWithoutFlip,
   onSelectPolaroid,
+  onReactToPolaroid,
+  reactionOverrides,
 }: {
   page: AlbumPolaroidPage | null;
   pageIndex: number;
   priority: boolean;
   activeWithoutFlip: boolean;
   onSelectPolaroid: (polaroid: AlbumPolaroid) => void;
+  onReactToPolaroid: (polaroid: AlbumPolaroid, point: { x: number; y: number }) => void;
+  reactionOverrides: Record<string, PhotoReactions>;
 }) {
   return (
     <div
       className={`real-book-page real-book-page-${pageIndex % 2 === 0 ? "left" : "right"} scrapbook-theme-${(pageIndex % 3) + 1} ${activeWithoutFlip ? "real-book-page-active" : ""}`}
     >
-      <PageInner page={page} priority={priority} onSelectPolaroid={onSelectPolaroid} />
+      <PageInner
+        page={page}
+        priority={priority}
+        onSelectPolaroid={onSelectPolaroid}
+        onReactToPolaroid={onReactToPolaroid}
+        reactionOverrides={reactionOverrides}
+      />
     </div>
   );
 }
@@ -379,10 +560,14 @@ function PageInner({
   page,
   priority,
   onSelectPolaroid,
+  onReactToPolaroid,
+  reactionOverrides,
 }: {
   page: AlbumPolaroidPage | null | undefined;
   priority: boolean;
   onSelectPolaroid?: (polaroid: AlbumPolaroid) => void;
+  onReactToPolaroid?: (polaroid: AlbumPolaroid, point: { x: number; y: number }) => void;
+  reactionOverrides: Record<string, PhotoReactions>;
 }) {
   const emptySlots = 4 - (page?.polaroids.length ?? 0);
 
@@ -401,31 +586,15 @@ function PageInner({
       <p className="page-hand-note">{page ? getPageNote(page.pageNumber) : "aca va el proximo recuerdo"}</p>
       <div className="polaroid-grid">
         {page?.polaroids.map((polaroid, polaroidIndex) => (
-          <button
-            className={`polaroid polaroid-button polaroid-${polaroidIndex + 1}`}
-            type="button"
+          <PolaroidCard
             key={polaroid.id}
-            onClick={() => onSelectPolaroid?.(polaroid)}
-            aria-label={`Ver foto ${polaroid.memoryTitle}`}
-            style={{ "--slot-index": polaroidIndex } as CSSProperties}
-          >
-            <span className="polaroid-image-wrap">
-              <Image
-                src={getPolaroidImageSrc(polaroid.image.secureUrl)}
-                alt={polaroid.image.altText || polaroid.memoryTitle}
-                fill
-                sizes={POLAROID_IMAGE_SIZES}
-                className="polaroid-image"
-                priority={priority && polaroidIndex < 2}
-                unoptimized
-              />
-            </span>
-            <span className="polaroid-caption">
-              <strong>{polaroid.memoryTitle}</strong>
-              <span className="polaroid-caption-meta">{formatPolaroidMeta(polaroid.memoryDate, polaroid.location)}</span>
-              {polaroid.description ? <span className="polaroid-caption-note">{polaroid.description}</span> : null}
-            </span>
-          </button>
+            polaroid={polaroid}
+            polaroidIndex={polaroidIndex}
+            priority={priority}
+            reactions={reactionOverrides[polaroid.id] ?? polaroid.image.reactions}
+            onSelect={() => onSelectPolaroid?.(polaroid)}
+            onReact={(point) => onReactToPolaroid?.(polaroid, point)}
+          />
         ))}
         {Array.from({ length: emptySlots }).map((_, emptyIndex) => (
           <Link
@@ -449,6 +618,138 @@ function PageInner({
   );
 }
 
+function PolaroidCard({
+  polaroid,
+  polaroidIndex,
+  priority,
+  reactions,
+  onSelect,
+  onReact,
+}: {
+  polaroid: AlbumPolaroid;
+  polaroidIndex: number;
+  priority: boolean;
+  reactions: PhotoReactions;
+  onSelect: () => void;
+  onReact: (point: { x: number; y: number }) => void;
+}) {
+  const longPressTimer = useRef<number | null>(null);
+  const pointerStart = useRef({ x: 0, y: 0 });
+  const suppressClickUntil = useRef(0);
+  const visibleReactions = albumOwners.flatMap((owner) => (reactions[owner] ? [{ owner, emoji: reactions[owner] }] : []));
+
+  useEffect(
+    () => () => {
+      if (longPressTimer.current) {
+        window.clearTimeout(longPressTimer.current);
+      }
+    },
+    [],
+  );
+
+  function cancelLongPress() {
+    if (longPressTimer.current) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  }
+
+  function startLongPress(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) {
+      return;
+    }
+
+    cancelLongPress();
+    pointerStart.current = { x: event.clientX, y: event.clientY };
+    const point = { x: event.clientX, y: event.clientY };
+
+    longPressTimer.current = window.setTimeout(() => {
+      suppressClickUntil.current = Date.now() + 700;
+      window.navigator.vibrate?.(12);
+      onReact(point);
+      longPressTimer.current = null;
+    }, LONG_PRESS_MS);
+  }
+
+  function movePointer(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (
+      Math.hypot(event.clientX - pointerStart.current.x, event.clientY - pointerStart.current.y) > 10
+    ) {
+      cancelLongPress();
+    }
+  }
+
+  function openFromKeyboard(event: ReactKeyboardEvent<HTMLButtonElement>) {
+    if (event.key.toLowerCase() !== "r") {
+      return;
+    }
+
+    event.preventDefault();
+    const bounds = event.currentTarget.getBoundingClientRect();
+    onReact({ x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 });
+  }
+
+  return (
+    <button
+      className={`polaroid polaroid-button polaroid-${polaroidIndex + 1}`}
+      type="button"
+      onPointerDown={startLongPress}
+      onPointerMove={movePointer}
+      onPointerUp={cancelLongPress}
+      onPointerCancel={cancelLongPress}
+      onPointerLeave={cancelLongPress}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        suppressClickUntil.current = Date.now() + 700;
+        onReact({ x: event.clientX, y: event.clientY });
+      }}
+      onKeyDown={openFromKeyboard}
+      onClick={(event) => {
+        if (Date.now() < suppressClickUntil.current) {
+          event.preventDefault();
+          return;
+        }
+
+        onSelect();
+      }}
+      onDragStart={(event) => event.preventDefault()}
+      aria-label={`Ver foto ${polaroid.memoryTitle}. Mantener presionada para reaccionar`}
+      aria-keyshortcuts="R"
+      style={{ "--slot-index": polaroidIndex } as CSSProperties}
+    >
+      <span className="polaroid-image-wrap">
+        <Image
+          src={getPolaroidImageSrc(polaroid.image.secureUrl)}
+          alt={polaroid.image.altText || polaroid.memoryTitle}
+          fill
+          sizes={POLAROID_IMAGE_SIZES}
+          className="polaroid-image"
+          priority={priority && polaroidIndex < 2}
+          unoptimized
+          draggable={false}
+        />
+        {visibleReactions.length ? (
+          <span
+            className="polaroid-reactions"
+            aria-label={visibleReactions.map(({ owner, emoji }) => `${owner}: ${emoji}`).join(", ")}
+          >
+            {visibleReactions.map(({ owner, emoji }) => (
+              <span className="polaroid-reaction" key={owner} title={`${owner}: ${emoji}`} aria-hidden>
+                {emoji}
+              </span>
+            ))}
+          </span>
+        ) : null}
+      </span>
+      <span className="polaroid-caption">
+        <strong>{polaroid.memoryTitle}</strong>
+        <span className="polaroid-caption-meta">{formatPolaroidMeta(polaroid.memoryDate, polaroid.location)}</span>
+        {polaroid.description ? <span className="polaroid-caption-note">{polaroid.description}</span> : null}
+      </span>
+    </button>
+  );
+}
+
 function isPageInCurrentView(pageIndex: number, currentPage: number, bookOrientation: "portrait" | "landscape"): boolean {
   if (bookOrientation === "portrait") {
     return pageIndex === currentPage;
@@ -456,6 +757,15 @@ function isPageInCurrentView(pageIndex: number, currentPage: number, bookOrienta
 
   const spreadStart = currentPage % 2 === 0 ? currentPage : currentPage - 1;
   return pageIndex === spreadStart || pageIndex === spreadStart + 1;
+}
+
+function getStoredAlbumOwner(): AlbumOwner | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  const owner = window.localStorage.getItem(albumOwnerStorageKey);
+  return owner === "Lautaro" || owner === "Luana" ? owner : null;
 }
 
 function shouldTuneFlipForTouchDevice(): boolean {

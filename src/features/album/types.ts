@@ -1,3 +1,5 @@
+import type { PhotoReactions } from "@/features/reactions/model";
+
 export type AlbumImage = {
   id: string;
   publicId: string;
@@ -6,6 +8,7 @@ export type AlbumImage = {
   height: number;
   altText: string;
   sortOrder: number;
+  reactions: PhotoReactions;
 };
 
 export type AlbumMemory = {

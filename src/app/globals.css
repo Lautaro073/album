@@ -1726,6 +1726,8 @@ h2 {
   cursor: zoom-in;
   color: inherit;
   text-align: left;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .polaroid-button:hover,
@@ -1795,6 +1797,34 @@ h2 {
 
 .polaroid-button:hover .polaroid-image {
   transform: scale(1.045);
+}
+
+.polaroid-reactions {
+  position: absolute;
+  z-index: 3;
+  right: 5px;
+  bottom: 5px;
+  display: flex;
+  align-items: center;
+  padding: 2px 4px;
+  border: 1px solid rgb(255 255 255 / 76%);
+  border-radius: 999px;
+  background: rgb(255 253 248 / 92%);
+  box-shadow: 0 3px 10px rgb(42 28 32 / 20%);
+  pointer-events: none;
+}
+
+.polaroid-reaction {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
+.polaroid-reaction + .polaroid-reaction {
+  margin-left: -3px;
 }
 
 .polaroid-caption {
@@ -1873,6 +1903,128 @@ h2 {
 
 .polaroid-caption-empty span:last-child {
   width: 46%;
+}
+
+.reaction-picker-backdrop {
+  position: fixed;
+  z-index: 90;
+  inset: 0;
+  border: 0;
+  background: transparent;
+}
+
+.reaction-picker-position {
+  position: fixed;
+  z-index: 91;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  translate: -50% 0;
+}
+
+.reaction-picker-position-above {
+  translate: -50% calc(-100% - 14px);
+}
+
+.reaction-picker-position-below {
+  translate: -50% 14px;
+}
+
+.reaction-picker {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
+  border: 1px solid rgb(86 44 57 / 12%);
+  border-radius: 999px;
+  background: rgb(255 253 248 / 97%);
+  box-shadow:
+    0 16px 40px rgb(42 28 32 / 24%),
+    0 1px 0 rgb(255 255 255 / 90%) inset;
+  transform-origin: center bottom;
+}
+
+.reaction-picker-position-below .reaction-picker {
+  transform-origin: center top;
+}
+
+.reaction-picker-owner {
+  padding: 1px 10px 0;
+  color: #6d3447;
+  font-size: 0.65rem;
+  font-weight: 750;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+.reaction-emoji-row,
+.reaction-owner-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.reaction-emoji {
+  display: grid;
+  width: clamp(36px, 11vw, 43px);
+  height: clamp(36px, 11vw, 43px);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  font-size: clamp(1.35rem, 6vw, 1.55rem);
+  line-height: 1;
+  transition:
+    transform 120ms var(--ease-out),
+    background-color 120ms var(--ease-out);
+}
+
+.reaction-emoji:hover,
+.reaction-emoji:focus-visible {
+  background: rgb(143 36 69 / 8%);
+  transform: translateY(-3px) scale(1.1);
+}
+
+.reaction-emoji:active {
+  transform: scale(0.88);
+}
+
+.reaction-emoji-selected {
+  background: rgb(143 36 69 / 12%);
+  box-shadow: inset 0 0 0 2px rgb(143 36 69 / 22%);
+}
+
+.reaction-emoji:disabled {
+  cursor: wait;
+  opacity: 0.5;
+}
+
+.reaction-owner-button {
+  min-width: 118px;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 1px solid rgb(143 36 69 / 14%);
+  border-radius: 999px;
+  background: rgb(143 36 69 / 6%);
+  color: #652d40;
+  cursor: pointer;
+  font-weight: 750;
+  transition:
+    transform 100ms var(--ease-out),
+    background-color 100ms var(--ease-out);
+}
+
+.reaction-owner-button:active {
+  background: rgb(143 36 69 / 12%);
+  transform: scale(0.97);
+}
+
+.reaction-picker-error {
+  max-width: 260px;
+  padding: 0 8px 3px;
+  color: #9d233f;
+  font-size: 0.68rem;
+  line-height: 1.25;
+  text-align: center;
 }
 
 .photo-lightbox {

@@ -1,4 +1,5 @@
 import type { AlbumMemory } from "@/features/album/types";
+import { normalizePhotoReactions } from "@/features/reactions/model";
 import { getFirebaseDb } from "@/lib/firebase/admin";
 
 type MemoryRow = {
@@ -17,6 +18,7 @@ type MemoryRow = {
     height: number;
     altText: string;
     sortOrder: number;
+    reactions?: unknown;
   }[];
 };
 
@@ -43,6 +45,7 @@ export async function getAlbumMemories(): Promise<AlbumMemory[]> {
         height: image.height,
         altText: image.altText,
         sortOrder: image.sortOrder,
+        reactions: normalizePhotoReactions(image.reactions),
       }))
       .sort((left, right) => left.sortOrder - right.sortOrder),
   }));

@@ -19,6 +19,7 @@ function memory(id: string, imageCount: number): AlbumMemory {
       height: 1200,
       altText: `Foto ${index}`,
       sortOrder: index,
+      reactions: {},
     })),
   };
 }

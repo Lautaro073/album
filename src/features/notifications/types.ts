@@ -1,4 +1,5 @@
 export const albumOwners = ["Lautaro", "Luana"] as const;
+export const albumOwnerStorageKey = "album:push-owner";
 
 export type AlbumOwner = (typeof albumOwners)[number];
 

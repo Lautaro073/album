@@ -9,6 +9,17 @@ type SendMemoryCreatedNotificationInput = {
   memoryTitle: string;
 };
 
+type SendReactionNotificationInput = SendMemoryCreatedNotificationInput & {
+  emoji: string;
+};
+
+type SendAlbumNotificationInput = {
+  actorName: AlbumOwner;
+  title: string;
+  body: string;
+  url: string;
+};
+
 let configured = false;
 
 function configureWebPush(): boolean {
@@ -32,6 +43,29 @@ export async function sendMemoryCreatedNotification({
   memoryId,
   memoryTitle,
 }: SendMemoryCreatedNotificationInput): Promise<void> {
+  return sendAlbumNotification({
+    actorName,
+    title: "Nueva foto en nuestro album",
+    body: `${actorName} agrego "${memoryTitle}"`,
+    url: `/album?open=1&memory=${memoryId}`,
+  });
+}
+
+export async function sendReactionNotification({
+  actorName,
+  emoji,
+  memoryId,
+  memoryTitle,
+}: SendReactionNotificationInput): Promise<void> {
+  return sendAlbumNotification({
+    actorName,
+    title: `${emoji} Nueva reaccion`,
+    body: `${actorName} reacciono a "${memoryTitle}"`,
+    url: `/album?open=1&memory=${memoryId}`,
+  });
+}
+
+async function sendAlbumNotification({ actorName, title, body, url }: SendAlbumNotificationInput): Promise<void> {
   if (!configureWebPush()) {
     return;
   }
@@ -44,9 +78,9 @@ export async function sendMemoryCreatedNotification({
   }
 
   const payload = JSON.stringify({
-    title: "Nueva foto en nuestro album",
-    body: `${actorName} agrego "${memoryTitle}"`,
-    url: `/album?open=1&memory=${memoryId}`,
+    title,
+    body,
+    url,
   });
 
   await Promise.allSettled(
