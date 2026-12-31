@@ -33,7 +33,7 @@ export type AlbumFrame = { x: number; y: number; height: number };
 
 type AlbumSceneOptions = {
   canvas: HTMLCanvasElement;
-  model: Promise<ArrayBuffer>;
+  model: ArrayBuffer;
   photoUrl: string | null;
   names: readonly string[];
   months: number;
@@ -80,7 +80,7 @@ export async function createAlbumScene(options: AlbumSceneOptions): Promise<Albu
   const handFont = rootStyle.getPropertyValue("--font-hand") || "cursive";
   const monoFont = rootStyle.getPropertyValue("--font-geist-mono") || "monospace";
   const [gltf, photo] = await Promise.all([
-    options.model.then((model) => new GLTFLoader().parseAsync(model, "")),
+    new GLTFLoader().parseAsync(options.model, ""),
     options.photoUrl ? new TextureLoader().loadAsync(options.photoUrl).catch(() => null) : null,
     document.fonts.load(`700 100px ${handFont}`),
     document.fonts.load(`600 40px ${monoFont}`),
@@ -165,8 +165,6 @@ export async function createAlbumScene(options: AlbumSceneOptions): Promise<Albu
   let slowFrames = 0;
   let flight = 0;
   let fright = 0;
-  // It appears facing front, where the flat cover was, and then turns to its resting angle.
-  let settle = 0;
   let yaw = 0;
   let yawTarget = 0;
   let yawVelocity = 0;
@@ -319,7 +317,6 @@ export async function createAlbumScene(options: AlbumSceneOptions): Promise<Albu
 
     const previousYaw = yaw;
     const closed = 1 - MathUtils.smoothstep(progress, 0, 0.5);
-    settle = MathUtils.damp(settle, 1, 2.2, delta);
     yaw = MathUtils.damp(yaw, yawTarget, dragging ? 22 : 5, delta);
     pitch = MathUtils.damp(pitch, pitchTarget, dragging ? 22 : 5, delta);
     gazeX = MathUtils.damp(gazeX, gazeTargetX, 4, delta);
@@ -329,8 +326,8 @@ export async function createAlbumScene(options: AlbumSceneOptions): Promise<Albu
 
     const breath = Math.sin(elapsed * 0.9);
     album.rotation.set(
-      pitch + (REST_PITCH * settle + gazeY * 0.14 + breath * 0.012) * closed,
-      yaw + (REST_YAW * settle + gazeX * 0.26 + Math.sin(elapsed * 0.6) * 0.045) * closed,
+      pitch + (REST_PITCH + gazeY * 0.14 + breath * 0.012) * closed,
+      yaw + (REST_YAW + gazeX * 0.26 + Math.sin(elapsed * 0.6) * 0.045) * closed,
       0,
     );
     album.position.y = breath * 0.025 * closed;
@@ -377,6 +374,7 @@ export async function createAlbumScene(options: AlbumSceneOptions): Promise<Albu
     show(opened) {
       progress = opened ? 1 : 0;
       pose();
+      frame(performance.now());
       wake();
     },
     open() {

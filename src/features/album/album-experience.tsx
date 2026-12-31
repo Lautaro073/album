@@ -16,7 +16,7 @@ import {
 } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, ArrowRight, Book, Plus } from "@phosphor-icons/react";
-import { AlbumCover, type AlbumPhase } from "@/features/album/album-cover";
+import { AlbumCover, type AlbumPhase, type SceneStatus } from "@/features/album/album-cover";
 import type { AlbumScene } from "@/features/album/album-scene";
 import { getCloudinaryCrop } from "@/features/album/cloudinary-crop";
 import { PageCharm, Walkers } from "@/features/album/page-charms";
@@ -91,7 +91,7 @@ const BURST_PATHS = [
 
 export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = false }: AlbumExperienceProps) {
   const [phase, setPhase] = useState<AlbumPhase>(initiallyOpened ? "open" : "closed");
-  const [sceneReady, setSceneReady] = useState(false);
+  const [sceneStatus, setSceneStatus] = useState<SceneStatus>("loading");
   const sceneRef = useRef<AlbumScene | null>(null);
   const bookRef = useRef<HTMLDivElement | null>(null);
   const relationshipMonths = useMemo(() => getRelationshipMonths(), []);
@@ -112,19 +112,19 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
   }
 
   return (
-    <main className="album-root" data-phase={phase} data-scene={sceneReady ? "ready" : "loading"}>
+    <main className="album-root" data-phase={phase} data-scene={sceneStatus}>
       <AlbumCover
         coverPolaroid={coverPolaroid}
         relationshipMonths={relationshipMonths}
         phase={phase}
-        sceneReady={sceneReady}
+        sceneStatus={sceneStatus}
         sceneRef={sceneRef}
         bookRef={bookRef}
-        onSceneReady={setSceneReady}
+        onSceneStatus={setSceneStatus}
         onPhaseChange={setPhase}
       />
       {/* With the 3D album ready the pages wait behind it, so opening does not stutter. */}
-      {phase === "closed" && !sceneReady ? null : (
+      {phase === "closed" && sceneStatus !== "ready" ? null : (
         <OpenAlbum
           memories={memories}
           waiting={phase !== "open"}

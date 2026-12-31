@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AlbumExperience } from "./album-experience";
+import { fetchAlbumModel } from "./album-model";
 import type { AlbumMemory } from "./types";
+
+vi.mock("./album-model", () => ({ fetchAlbumModel: vi.fn() }));
+vi.mock("./album-scene", () => ({
+  createAlbumScene: async () => ({ show: vi.fn(), dispose: vi.fn(), refresh: vi.fn() }),
+}));
 
 vi.mock("next/image", () => ({
   default: (props: { src: string; alt: string; className?: string }) => (
@@ -35,6 +41,30 @@ function makeMemory(id: number, description = ""): AlbumMemory {
 }
 
 describe("AlbumExperience", () => {
+  it("waits for the 3D book without showing a flat cover or accepting early clicks", async () => {
+    vi.stubGlobal("WebGL2RenderingContext", class {});
+    vi.stubGlobal("ResizeObserver", class {
+      observe() {}
+      disconnect() {}
+    });
+    vi.mocked(fetchAlbumModel).mockResolvedValueOnce(new ArrayBuffer(0));
+
+    try {
+      const { container } = render(<AlbumExperience memories={[]} coverPolaroid={null} />);
+      const button = screen.getByRole("button", { name: /abrir album/i });
+      expect(button).toBeDisabled();
+      expect(container.querySelector(".cover-board")).toBeNull();
+      fireEvent.click(button);
+      expect(screen.queryByLabelText("Album abierto")).not.toBeInTheDocument();
+
+      await waitFor(() => expect(button).toBeEnabled());
+      expect(screen.getByRole("main")).toHaveAttribute("data-scene", "ready");
+      expect(container.querySelector(".cover-board")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("opens the cover and turns one spread without repeatedly updating", async () => {
     const memories = Array.from({ length: 9 }, (_, index) => makeMemory(index + 1));
     render(<AlbumExperience memories={memories} coverPolaroid={null} />);
@@ -174,7 +204,7 @@ describe("AlbumExperience", () => {
     expect(within(screen.getByRole("dialog", { name: "Recuerdo 1" })).getByText(description)).toBeInTheDocument();
   });
 
-  it("renders a provided cover photo without client-side cover updates", () => {
+  it("renders a usable flat cover with the provided photo when WebGL is unavailable", () => {
     const memory = makeMemory(1);
 
     render(

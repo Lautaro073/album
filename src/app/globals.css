@@ -117,7 +117,6 @@ a {
   height: 100%;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 420ms var(--ease-out);
 }
 
 .album-root[data-scene="ready"] .album-canvas {
@@ -776,13 +775,17 @@ h2 {
   outline-offset: 14px;
 }
 
-/* The 3D album takes over from the flat cover, which stays as the button. */
-.story-closed-book > * {
-  transition: opacity 320ms var(--ease-out);
+.story-closed-book:disabled {
+  pointer-events: none;
 }
 
-.album-root[data-scene="ready"] .story-closed-book > * {
-  opacity: 0;
+.cover-loading {
+  position: absolute;
+  align-self: center;
+  margin: 0;
+  color: var(--accent-strong);
+  font: 600 1.5rem var(--font-hand), cursive;
+  animation: cover-hint-in 300ms 200ms both;
 }
 
 .album-root[data-scene="ready"] .story-closed-book {
