@@ -1,6 +1,16 @@
 declare module "page-flip" {
   export type FlipCorner = "top" | "bottom";
 
+  export type PageFlipPoint = { x: number; y: number };
+
+  export type PageFlipBounds = { left: number; top: number; width: number; height: number; pageWidth: number };
+
+  export type FlipController = {
+    fold(point: PageFlipPoint): void;
+    getCalculation(): { getPosition(): PageFlipPoint | undefined } | null;
+    animateFlippingTo(from: PageFlipPoint, to: PageFlipPoint, isTurned: boolean): void;
+  };
+
   export type PageFlipEvent<TData = unknown> = {
     data: TData;
     object: PageFlip;
@@ -38,6 +48,10 @@ declare module "page-flip" {
     flipPrev(corner?: FlipCorner): void;
     flip(page: number, corner?: FlipCorner): void;
     turnToPage(page: number): void;
+    destroy(): void;
+    getBoundsRect(): PageFlipBounds;
+    getFlipController(): FlipController;
+    getRender(): { finishAnimation(): void };
     getCurrentPageIndex(): number;
     getPageCount(): number;
     getSettings(): PageFlipSettings;

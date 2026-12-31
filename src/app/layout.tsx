@@ -45,7 +45,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="es" className={`${geist.variable} ${geistMono.variable} ${caveat.variable}`}>
+    // Browser extensions add attributes to this tag before React loads.
+    <html lang="es" className={`${geist.variable} ${geistMono.variable} ${caveat.variable}`} suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://res.cloudinary.com" />
         <link rel="dns-prefetch" href="https://res.cloudinary.com" />

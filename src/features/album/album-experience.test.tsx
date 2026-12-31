@@ -64,10 +64,47 @@ describe("AlbumExperience", () => {
     expect(screen.getByRole("dialog", { name: "Recuerdo 1" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /cerrar foto/i }));
+    expect(screen.getAllByRole("figure")).toHaveLength(1);
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: "Recuerdo 1" })).not.toBeInTheDocument();
     });
+  });
+
+  it("reacts from the open photo and remembers the emoji", async () => {
+    window.localStorage.setItem("album:push-owner", "Luana");
+    window.localStorage.setItem("album:recent-reactions", "🦉 texto");
+    const fetchMock = vi.fn<typeof fetch>(async () => Response.json({ reactions: { Luana: "🦉" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AlbumExperience memories={[makeMemory(1)]} coverPolaroid={null} initiallyOpened />);
+
+    fireEvent.click(screen.getByRole("button", { name: /ver foto recuerdo 1/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Reaccionar" }));
+    const picker = screen.getByRole("dialog", { name: /reaccionar a recuerdo 1/i });
+    fireEvent.click(within(picker).getAllByRole("button", { name: /reaccionar con/i })[0]!);
+
+    await waitFor(() => expect(picker).not.toBeInTheDocument());
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ ownerName: "Luana", emoji: "🦉" });
+    expect(screen.getByRole("dialog", { name: "Recuerdo 1" })).toHaveTextContent("🦉 Luana");
+    expect(window.localStorage.getItem("album:recent-reactions")).toBe("🦉");
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
+  });
+
+  it("puts the photo back as it was when the reaction cannot be saved", async () => {
+    window.localStorage.setItem("album:push-owner", "Luana");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    render(<AlbumExperience memories={[makeMemory(1)]} coverPolaroid={null} initiallyOpened />);
+
+    fireEvent.click(screen.getByRole("button", { name: /ver foto recuerdo 1/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Reaccionar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reaccionar con 🔥" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("No pudimos guardar la reacción");
+    expect(screen.getByRole("dialog", { name: "Recuerdo 1" })).not.toHaveTextContent("🔥");
+    vi.unstubAllGlobals();
+    window.localStorage.clear();
   });
 
   it("opens emoji reactions on long press without opening the photo", () => {
@@ -81,6 +118,46 @@ describe("AlbumExperience", () => {
     expect(screen.getByRole("dialog", { name: /reaccionar a recuerdo 1/i })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Recuerdo 1" })).not.toBeInTheDocument();
     vi.useRealTimers();
+  });
+
+  it("keeps the reactions open when the finger lifts and closes them with a new press", async () => {
+    vi.useFakeTimers();
+    render(<AlbumExperience memories={[makeMemory(1)]} coverPolaroid={null} initiallyOpened />);
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: /ver foto recuerdo 1/i }), { button: 0 });
+    act(() => vi.advanceTimersByTime(420));
+    vi.useRealTimers();
+
+    const backdrop = screen.getByRole("button", { name: /cerrar reacciones/i });
+    fireEvent.click(backdrop, { detail: 1 });
+    expect(screen.getByRole("dialog", { name: /reaccionar a recuerdo 1/i })).toBeInTheDocument();
+
+    fireEvent.pointerDown(backdrop);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /reaccionar a recuerdo 1/i })).not.toBeInTheDocument();
+    });
+  });
+
+  it("goes from photo to photo with the arrow keys and closes with escape", async () => {
+    render(<AlbumExperience memories={[makeMemory(1), makeMemory(2)]} coverPolaroid={null} initiallyOpened />);
+    fireEvent.click(screen.getByRole("button", { name: /ver foto recuerdo 1/i }));
+
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Recuerdo 1" }), { key: "ArrowRight" });
+    const next = screen.getByRole("dialog", { name: "Recuerdo 2" });
+    fireEvent.keyDown(next, { key: "ArrowRight" });
+    expect(next).toHaveAccessibleName("Recuerdo 2");
+
+    fireEvent.keyDown(next, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("closes the album and shows the cover again", () => {
+    render(<AlbumExperience memories={[makeMemory(1)]} coverPolaroid={null} initiallyOpened />);
+
+    fireEvent.click(screen.getByRole("button", { name: /cerrar album/i }));
+
+    expect(screen.queryByLabelText("Album abierto")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /abrir album/i })).toBeInTheDocument();
   });
 
   it("shows memory comments on polaroids and in the photo viewer", () => {

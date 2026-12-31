@@ -6,25 +6,44 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, ArrowRight, Plus, X } from "@phosphor-icons/react";
-import { buildPolaroidPages, type AlbumPolaroid, type AlbumPolaroidPage } from "@/features/album/polaroid-pages";
-import { getRelationshipMonths } from "@/features/album/relationship-months";
-import { turnPageWithAlbumAnimation } from "@/features/album/page-turning";
-import { PushNotificationButton } from "@/features/notifications/push-notification-button";
-import { albumOwners, albumOwnerStorageKey, type AlbumOwner } from "@/features/notifications/types";
+import { AnimatePresence, motion } from "motion/react";
+import { ArrowLeft, ArrowRight, Book, Plus } from "@phosphor-icons/react";
+import { AlbumCover, type AlbumPhase } from "@/features/album/album-cover";
+import type { AlbumScene } from "@/features/album/album-scene";
+import { getCloudinaryCrop } from "@/features/album/cloudinary-crop";
+import { PageCharm, Walkers } from "@/features/album/page-charms";
+import { getPageDesign, isWidePlace, type PageDesign } from "@/features/album/page-designs";
+import { PhotoViewer } from "@/features/album/photo-viewer";
 import {
+  buildPolaroidPages,
+  formatPolaroidMeta,
+  type AlbumPolaroid,
+  type AlbumPolaroidPage,
+} from "@/features/album/polaroid-pages";
+import { getRelationshipMonths } from "@/features/album/relationship-months";
+import {
+  dragPage,
+  releasePage,
+  turnPageWithAlbumAnimation,
+  type PageTurnDirection,
+} from "@/features/album/page-turning";
+import { PushNotificationButton } from "@/features/notifications/push-notification-button";
+import { albumOwnerStorageKey, type AlbumOwner } from "@/features/notifications/types";
+import {
+  listPhotoReactions,
   normalizePhotoReactions,
-  reactionEmojis,
   togglePhotoReaction,
   type PhotoReactions,
-  type ReactionEmoji,
 } from "@/features/reactions/model";
+import { ReactionPicker } from "@/features/reactions/reaction-picker";
 import type { AlbumMemory } from "@/features/album/types";
 import type { PageFlip } from "page-flip";
 
@@ -35,8 +54,11 @@ type AlbumExperienceProps = {
 };
 
 const POLAROID_IMAGE_SIZES = "(max-width: 640px) 180px, (max-width: 900px) 220px, 210px";
-const CLOUDINARY_UPLOAD_PATH = "/image/upload/";
 const LONG_PRESS_MS = 420;
+const POLAROID_TILT_DEGREES = 9;
+const SWIPE_START_PX = 12;
+const SWIPE_TURN_SPEED = 0.4;
+const SWIPE_TURN_PAGE_FRACTION = 0.3;
 
 type ReactionTarget = {
   polaroid: AlbumPolaroid;
@@ -45,23 +67,105 @@ type ReactionTarget = {
   placement: "above" | "below";
 };
 
+type PageSwipe = {
+  startX: number;
+  startY: number;
+  x: number;
+  time: number;
+  /** Pixels per millisecond. */
+  speed: number;
+  direction: PageTurnDirection | null;
+};
+
+type ReactionBurst = { id: number; emoji: string; x: number; y: number };
+
+const BURST_PATHS = [
+  { x: -14, y: -150, scale: 1.5, rotate: -10 },
+  { x: 62, y: -128, scale: 1.05, rotate: 24 },
+  { x: -78, y: -112, scale: 1.15, rotate: -28 },
+  { x: 112, y: -72, scale: 0.8, rotate: 38 },
+  { x: -118, y: -52, scale: 0.85, rotate: -40 },
+  { x: 34, y: -186, scale: 0.85, rotate: 14 },
+  { x: -52, y: -176, scale: 0.75, rotate: -18 },
+];
+
 export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = false }: AlbumExperienceProps) {
-  const [opened, setOpened] = useState(initiallyOpened);
+  const [phase, setPhase] = useState<AlbumPhase>(initiallyOpened ? "open" : "closed");
+  const [sceneReady, setSceneReady] = useState(false);
+  const sceneRef = useRef<AlbumScene | null>(null);
+  const bookRef = useRef<HTMLDivElement | null>(null);
+  const relationshipMonths = useMemo(() => getRelationshipMonths(), []);
+  const refreshScene = useCallback(() => sceneRef.current?.refresh(), []);
+
+  useEffect(() => {
+    void import("page-flip");
+  }, []);
+
+  function closeAlbum() {
+    if (!sceneRef.current) {
+      setPhase("closed");
+      return;
+    }
+
+    setPhase("closing");
+    sceneRef.current.close();
+  }
+
+  return (
+    <main className="album-root" data-phase={phase} data-scene={sceneReady ? "ready" : "loading"}>
+      <AlbumCover
+        coverPolaroid={coverPolaroid}
+        relationshipMonths={relationshipMonths}
+        phase={phase}
+        sceneReady={sceneReady}
+        sceneRef={sceneRef}
+        bookRef={bookRef}
+        onSceneReady={setSceneReady}
+        onPhaseChange={setPhase}
+      />
+      {/* With the 3D album ready the pages wait behind it, so opening does not stutter. */}
+      {phase === "closed" && !sceneReady ? null : (
+        <OpenAlbum
+          memories={memories}
+          waiting={phase !== "open"}
+          bookRef={bookRef}
+          onLayout={refreshScene}
+          onClose={closeAlbum}
+        />
+      )}
+    </main>
+  );
+}
+
+function OpenAlbum({
+  memories,
+  waiting,
+  bookRef,
+  onLayout,
+  onClose,
+}: {
+  memories: AlbumMemory[];
+  /** The 3D album is still opening or closing, so the pages are laid out but not shown. */
+  waiting: boolean;
+  bookRef: RefObject<HTMLDivElement | null>;
+  onLayout: () => void;
+  onClose: () => void;
+}) {
   const [currentPage, setCurrentPage] = useState(0);
-  const [bookOrientation, setBookOrientation] = useState<"portrait" | "landscape">("landscape");
-  const [selectedPolaroid, setSelectedPolaroid] = useState<AlbumPolaroid | null>(null);
+  // Unknown until page-flip measures the screen.
+  const [bookOrientation, setBookOrientation] = useState<"portrait" | "landscape" | null>(null);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [reactionTarget, setReactionTarget] = useState<ReactionTarget | null>(null);
   const [reactionOwner, setReactionOwner] = useState<AlbumOwner | null>(getStoredAlbumOwner);
   const [reactionOverrides, setReactionOverrides] = useState<Record<string, PhotoReactions>>({});
+  const [reactionBurst, setReactionBurst] = useState<ReactionBurst | null>(null);
   const [reactionError, setReactionError] = useState("");
   const [isSavingReaction, setIsSavingReaction] = useState(false);
-  const bookRef = useRef<HTMLDivElement | null>(null);
   const pageFlipRef = useRef<PageFlip | null>(null);
   const flipFallbackRef = useRef<number | null>(null);
-  const reduceMotion = useReducedMotion();
-  const shouldReduceMotion = Boolean(reduceMotion);
-  const relationshipMonths = useMemo(() => getRelationshipMonths(), []);
+  const swipeRef = useRef<PageSwipe | null>(null);
   const pages = useMemo(() => buildPolaroidPages(memories), [memories]);
+  const polaroids = useMemo(() => pages.flatMap((page) => page.polaroids), [pages]);
   const displayedPages = useMemo<Array<AlbumPolaroidPage | null>>(() => {
     if (pages.length === 0) {
       return [null, null];
@@ -69,38 +173,34 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
 
     return pages.length % 2 === 0 ? pages : [...pages, null];
   }, [pages]);
-  const hasPages = displayedPages.length > 0;
   const canGoPrevious = currentPage > 0;
   const canGoNext =
     bookOrientation === "portrait" ? currentPage < displayedPages.length - 1 : currentPage < displayedPages.length - 2;
+  const visiblePages =
+    bookOrientation === "landscape" ? `${currentPage + 1} y ${currentPage + 2}` : `${currentPage + 1}`;
 
   useEffect(() => {
-    if (!opened && !shouldReduceMotion) {
-      void import("page-flip");
-    }
-  }, [opened, shouldReduceMotion]);
-
-  useEffect(() => {
-    if (!opened || shouldReduceMotion || !bookRef.current || pageFlipRef.current) {
-      return;
-    }
-
     let cancelled = false;
+    // Touches turn pages with the swipe handlers below; page-flip only keeps the mouse.
+    const keepTouch = (event: TouchEvent) => event.stopPropagation();
+    bookRef.current?.addEventListener("touchstart", keepTouch, { capture: true, passive: true });
 
     void import("page-flip").then(({ PageFlip }) => {
-      if (cancelled || !bookRef.current || pageFlipRef.current) {
+      const book = bookRef.current;
+
+      if (cancelled || !book) {
         return;
       }
 
       const tuneForTouchDevice = shouldTuneFlipForTouchDevice();
-      const pageFlip = new PageFlip(bookRef.current, {
+      const pageFlip = new PageFlip(book, {
         width: 360,
         height: 500,
         size: "stretch",
         minWidth: 230,
         maxWidth: 560,
         minHeight: 230,
-        maxHeight: 660,
+        maxHeight: 778,
         drawShadow: !tuneForTouchDevice,
         flippingTime: tuneForTouchDevice ? 620 : 760,
         usePortrait: true,
@@ -116,7 +216,7 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
         disableFlipByClick: true,
       });
 
-      pageFlip.loadFromHTML(bookRef.current.querySelectorAll(".real-book-page"));
+      pageFlip.loadFromHTML(book.querySelectorAll<HTMLElement>(".real-book-page"));
       pageFlip.on<number>("flip", (event) => setCurrentPage(event.data));
       pageFlip.on<{ mode: "portrait" | "landscape"; page: number }>("init", (event) => {
         setBookOrientation(event.data.mode);
@@ -124,12 +224,15 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
       });
       pageFlip.on<"portrait" | "landscape">("changeOrientation", (event) => setBookOrientation(event.data));
       pageFlipRef.current = pageFlip;
+      onLayout();
     });
 
     return () => {
       cancelled = true;
+      pageFlipRef.current?.destroy();
+      pageFlipRef.current = null;
     };
-  }, [displayedPages.length, opened, shouldReduceMotion]);
+  }, [bookRef, onLayout]);
 
   useEffect(() => {
     return () => {
@@ -139,8 +242,90 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
     };
   }, []);
 
-  function turnPage(direction: "next" | "previous") {
-    if (!hasPages) {
+  useEffect(() => {
+    if (waiting || viewerIndex !== null || reactionTarget) {
+      return;
+    }
+
+    function turnWithArrows(event: KeyboardEvent) {
+      if (event.key === "ArrowRight") {
+        turnPage("next");
+      } else if (event.key === "ArrowLeft") {
+        turnPage("previous");
+      }
+    }
+
+    window.addEventListener("keydown", turnWithArrows);
+    return () => window.removeEventListener("keydown", turnWithArrows);
+  });
+
+  function startSwipe(event: ReactPointerEvent<HTMLElement>) {
+    if (event.pointerType === "mouse" || !event.isPrimary) {
+      return;
+    }
+
+    pageFlipRef.current?.getRender().finishAnimation();
+    swipeRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      time: event.timeStamp,
+      speed: 0,
+      direction: null,
+    };
+  }
+
+  function moveSwipe(event: ReactPointerEvent<HTMLElement>) {
+    const swipe = swipeRef.current;
+
+    if (!swipe || !pageFlipRef.current) {
+      return;
+    }
+
+    const distance = event.clientX - swipe.startX;
+
+    if (!swipe.direction) {
+      if (Math.abs(distance) < SWIPE_START_PX || Math.abs(distance) < Math.abs(event.clientY - swipe.startY)) {
+        return;
+      }
+
+      const direction = distance < 0 ? "next" : "previous";
+
+      if (direction === "next" ? !canGoNext : !canGoPrevious) {
+        swipeRef.current = null;
+        return;
+      }
+
+      swipe.direction = direction;
+      // Without this the photo under the finger would open when it lifts.
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+
+    swipe.speed = (event.clientX - swipe.x) / Math.max(1, event.timeStamp - swipe.time);
+    swipe.x = event.clientX;
+    swipe.time = event.timeStamp;
+    dragPage(pageFlipRef.current, swipe.direction, distance);
+  }
+
+  function endSwipe(event: ReactPointerEvent<HTMLElement>) {
+    const swipe = swipeRef.current;
+    const pageFlip = pageFlipRef.current;
+    swipeRef.current = null;
+
+    if (!swipe?.direction || !pageFlip) {
+      return;
+    }
+
+    const towards = swipe.direction === "next" ? -1 : 1;
+    const distance = (swipe.x - swipe.startX) * towards;
+    const farEnough = distance > pageFlip.getBoundsRect().pageWidth * SWIPE_TURN_PAGE_FRACTION;
+    const turns = event.type !== "pointercancel" && (farEnough || swipe.speed * towards > SWIPE_TURN_SPEED);
+
+    releasePage(pageFlip, turns);
+  }
+
+  function turnPage(direction: PageTurnDirection) {
+    if (direction === "next" ? !canGoNext : !canGoPrevious) {
       return;
     }
 
@@ -150,11 +335,8 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
         ? Math.min(displayedPages.length - 1, currentPage + pageStep)
         : Math.max(0, currentPage - pageStep);
 
-    if (!pageFlipRef.current || shouldReduceMotion) {
-      setCurrentPage((page) => {
-        const nextPage = direction === "next" ? page + pageStep : page - pageStep;
-        return Math.max(0, Math.min(displayedPages.length - 1, nextPage));
-      });
+    if (!pageFlipRef.current) {
+      setCurrentPage(targetPage);
       return;
     }
 
@@ -165,9 +347,12 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
     const pageFlip = pageFlipRef.current;
     const startingPage = pageFlip.getCurrentPageIndex();
 
-    turnPageWithAlbumAnimation(pageFlip, direction, targetPage, bookOrientation);
+    turnPageWithAlbumAnimation(pageFlip, direction, targetPage, bookOrientation ?? "landscape");
 
     flipFallbackRef.current = window.setTimeout(() => {
+      // On a slow phone the page may still be turning; without this it would turn two.
+      pageFlip.getRender().finishAnimation();
+
       if (pageFlip.getCurrentPageIndex() === startingPage) {
         pageFlip.turnToPage(targetPage);
         setCurrentPage(targetPage);
@@ -177,8 +362,10 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
     }, 840);
   }
 
-  function openReactionPicker(polaroid: AlbumPolaroid, point: { x: number; y: number }) {
-    const pickerHalfWidth = Math.min(158, (window.innerWidth - 24) / 2);
+  const selectPolaroid = useCallback((polaroid: AlbumPolaroid) => setViewerIndex(polaroids.indexOf(polaroid)), [polaroids]);
+
+  const openReactionPicker = useCallback((polaroid: AlbumPolaroid, point: { x: number; y: number }) => {
+    const pickerHalfWidth = Math.min(170, (window.innerWidth - 24) / 2);
 
     setReactionError("");
     setReactionTarget({
@@ -187,14 +374,14 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
       y: point.y,
       placement: point.y > 170 ? "above" : "below",
     });
-  }
+  }, []);
 
   function chooseReactionOwner(owner: AlbumOwner) {
     window.localStorage.setItem(albumOwnerStorageKey, owner);
     setReactionOwner(owner);
   }
 
-  async function saveReaction(emoji: ReactionEmoji) {
+  async function saveReaction(emoji: string) {
     if (!reactionTarget || !reactionOwner || isSavingReaction) {
       return;
     }
@@ -221,7 +408,7 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
       const result = (await response.json()) as { reactions?: unknown; error?: string };
 
       if (!response.ok) {
-        throw new Error(result.error ?? "No pudimos guardar la reaccion.");
+        throw new Error(result.error);
       }
 
       setReactionOverrides((current) => ({
@@ -229,91 +416,27 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
         [polaroid.id]: normalizePhotoReactions(result.reactions),
       }));
       setReactionTarget(null);
+
+      if (optimistic[reactionOwner]) {
+        setReactionBurst({ id: Date.now(), emoji, x: reactionTarget.x, y: reactionTarget.y });
+      }
     } catch (error) {
       setReactionOverrides((current) => ({ ...current, [polaroid.id]: previous }));
-      setReactionError(error instanceof Error ? error.message : "No pudimos guardar la reaccion.");
+      // Its own text is technical and often in English.
+      console.error(error);
+      setReactionError("No pudimos guardar la reacción. Probá de nuevo.");
     } finally {
       setIsSavingReaction(false);
     }
   }
 
-  if (!opened) {
-    return (
-      <main className="album-shell cover-intro-shell">
-        <section className="cover-intro" aria-label="Nuestra historia">
-          <motion.button
-            className="story-closed-book"
-            type="button"
-            onClick={() => setOpened(true)}
-            initial={reduceMotion ? false : { rotateX: 9, rotateZ: -2.2, y: 32, scale: 0.97, opacity: 0 }}
-            animate={{ rotateX: 0, rotateZ: -0.7, y: 0, scale: 1, opacity: 1 }}
-            whileHover={reduceMotion ? undefined : { y: -6, rotateZ: -0.25, scale: 1.012 }}
-            whileTap={reduceMotion ? undefined : { y: 1, scale: 0.982, rotateZ: -0.15 }}
-            transition={{ type: "spring", stiffness: 120, damping: 18, mass: 0.9 }}
-            aria-label="Abrir album"
-          >
-            <span className="cover-page-stack" aria-hidden />
-            <span className="cover-page-stack-top" aria-hidden />
-            <span className="cover-page-stack-bottom" aria-hidden />
-            <span className="cover-ribbon" aria-hidden />
-            <span className="cover-book-shadow" aria-hidden />
-            <span className="cover-board">
-              <span className="cover-corner cover-corner-tl" aria-hidden />
-              <span className="cover-corner cover-corner-tr" aria-hidden />
-              <span className="cover-corner cover-corner-bl" aria-hidden />
-              <span className="cover-corner cover-corner-br" aria-hidden />
-              <span className="cover-sparkle cover-sparkle-1" aria-hidden />
-              <span className="cover-sparkle cover-sparkle-2" aria-hidden />
-              <span className="cover-sparkle cover-sparkle-3" aria-hidden />
-              <span className="cover-sparkle cover-sparkle-4" aria-hidden />
-              <span className="cover-sparkle cover-sparkle-5" aria-hidden />
-              <span className="cover-memory-label">nuestro album</span>
-              <span className="cover-names-row">
-                <span className="cover-names cover-name-top">Lautaro</span>
-                <span className="cover-heart-wrap">
-                  <span className="cover-sticker cover-sticker-heart" aria-hidden>
-                    {relationshipMonths}
-                  </span>
-                  <span className="cover-sticker cover-sticker-note" aria-hidden>
-                    meses
-                  </span>
-                </span>
-                <span className="cover-names cover-name-bottom">Luana</span>
-              </span>
-              <span className="cover-feature-photo">
-                {coverPolaroid ? (
-                  <span className="cover-feature-image-wrap">
-                    <Image
-                      src={coverPolaroid.image.secureUrl}
-                      alt={coverPolaroid.image.altText || coverPolaroid.memoryTitle}
-                      fill
-                      sizes="194px"
-                      className="cover-feature-image"
-                      priority
-                    />
-                  </span>
-                ) : (
-                  <span className="cover-feature-image-wrap">
-                    <span className="cover-feature-empty" aria-hidden>
-                      <Plus size={30} weight="bold" />
-                    </span>
-                  </span>
-                )}
-              </span>
-              <span className="cover-washi" aria-hidden />
-              <span className="cover-date">{relationshipMonths} meses juntos</span>
-            </span>
-          </motion.button>
-        </section>
-      </main>
-    );
-  }
-
   return (
-    <main className="album-shell story-shell">
-      <header className="story-header">
-        <span className="topbar-spacer" aria-hidden />
-        <h1></h1>
+    <div className="album-shell story-shell" data-waiting={waiting} inert={waiting}>
+      <header className="story-header" inert={viewerIndex !== null}>
+        <button className="icon-button" type="button" onClick={onClose} aria-label="Cerrar album">
+          <Book aria-hidden size={20} weight="bold" />
+        </button>
+        <h1 className="visually-hidden">Nuestro album</h1>
         <div className="story-header-actions">
           <PushNotificationButton />
           <Link className="icon-button" href="/album/new" aria-label="Nuevo recuerdo">
@@ -324,32 +447,19 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
 
       <motion.section
         className="book-stage"
-        initial={reduceMotion ? false : { opacity: 0, y: 26, rotateX: 4, scale: 0.97 }}
+        initial={waiting ? false : { opacity: 0, y: 26, rotateX: 4, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
         transition={{ type: "spring", stiffness: 150, damping: 21, mass: 0.9 }}
-        onTouchEnd={(event) => {
-          const touch = event.changedTouches[0];
-          const start = Number((event.currentTarget as HTMLElement).dataset.startX ?? touch.clientX);
-          const delta = touch.clientX - start;
-
-          if (Math.abs(delta) < 42) {
-            return;
-          }
-
-          if (delta > 0) {
-            turnPage("previous");
-          } else {
-            turnPage("next");
-          }
-        }}
-        onTouchStart={(event) => {
-          event.currentTarget.dataset.startX = String(event.touches[0]?.clientX ?? 0);
-        }}
+        onAnimationComplete={onLayout}
+        onPointerDown={startSwipe}
+        onPointerMove={moveSwipe}
+        onPointerUp={endSwipe}
+        onPointerCancel={endSwipe}
+        inert={viewerIndex !== null}
       >
-        <article className={`real-book real-book-enhanced book-orientation-${bookOrientation}`} aria-label="Album abierto">
+        <article className={`real-book real-book-enhanced book-orientation-${bookOrientation ?? "landscape"}`} aria-label="Album abierto">
           <div className="book-board book-board-left" aria-hidden />
           <div className="book-board book-board-right" aria-hidden />
-          <div className="book-leather-lip" aria-hidden />
           <div className="page-flip-book" ref={bookRef}>
             {displayedPages.map((page, pageIndex) => (
               <BookPage
@@ -357,33 +467,30 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
                 page={page}
                 pageIndex={pageIndex}
                 priority={isPageInCurrentView(pageIndex, currentPage, bookOrientation)}
-                activeWithoutFlip={shouldReduceMotion && pageIndex === currentPage}
-                onSelectPolaroid={setSelectedPolaroid}
+                nearby={Math.abs(pageIndex - currentPage) <= 3}
+                active={pageIndex === currentPage}
+                onSelectPolaroid={selectPolaroid}
                 onReactToPolaroid={openReactionPicker}
                 reactionOverrides={reactionOverrides}
               />
             ))}
           </div>
-          <div className="real-book-gutter" aria-hidden />
         </article>
       </motion.section>
 
-      <nav className="album-nav" aria-label="Navegacion del album">
-        <button
-          className="secondary-button"
-          type="button"
-          onClick={() => turnPage("previous")}
-          disabled={!canGoPrevious || !hasPages}
-        >
+      <nav className="album-nav" aria-label="Navegacion del album" inert={viewerIndex !== null}>
+        <button className="secondary-button" type="button" onClick={() => turnPage("previous")} disabled={!canGoPrevious}>
           <ArrowLeft aria-hidden size={18} weight="bold" />
           Anterior
         </button>
-        <button
-          className="secondary-button"
-          type="button"
-          onClick={() => turnPage("next")}
-          disabled={!canGoNext || !hasPages}
-        >
+        <span className="album-nav-count" aria-live="polite">
+          {bookOrientation ? (
+            <>
+              {visiblePages} <small>de {displayedPages.length}</small>
+            </>
+          ) : null}
+        </span>
+        <button className="secondary-button" type="button" onClick={() => turnPage("next")} disabled={!canGoNext}>
           Siguiente
           <ArrowRight aria-hidden size={18} weight="bold" />
         </button>
@@ -391,144 +498,77 @@ export function AlbumExperience({ memories, coverPolaroid, initiallyOpened = fal
 
       <AnimatePresence>
         {reactionTarget ? (
-          <>
-            <motion.button
-              className="reaction-picker-backdrop"
-              type="button"
-              aria-label="Cerrar reacciones"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation();
-                setReactionTarget(null);
-              }}
-              initial={reduceMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={reduceMotion ? undefined : { opacity: 0 }}
-            />
-            <motion.div
-              className={`reaction-picker-position reaction-picker-position-${reactionTarget.placement}`}
-              style={{ left: reactionTarget.x, top: reactionTarget.y }}
-              initial={false}
-              animate={{ opacity: 1 }}
-              exit={reduceMotion ? undefined : { opacity: 0 }}
-            >
-              <motion.div
-                className="reaction-picker"
-                role="dialog"
-                aria-label={`Reaccionar a ${reactionTarget.polaroid.memoryTitle}`}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={(event) => event.stopPropagation()}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    setReactionTarget(null);
-                  }
-                }}
-                initial={reduceMotion ? false : { opacity: 0, scale: 0.82, y: reactionTarget.placement === "above" ? 8 : -8 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={reduceMotion ? undefined : { opacity: 0, scale: 0.9 }}
-                transition={{ type: "spring", stiffness: 430, damping: 27, mass: 0.62 }}
-              >
-                {reactionOwner ? (
-                  <>
-                    <span className="reaction-picker-owner">Reaccion de {reactionOwner}</span>
-                    <div className="reaction-emoji-row">
-                      {reactionEmojis.map((emoji) => (
-                        <button
-                          className={
-                            (reactionOverrides[reactionTarget.polaroid.id] ?? reactionTarget.polaroid.image.reactions)[reactionOwner] === emoji
-                              ? "reaction-emoji reaction-emoji-selected"
-                              : "reaction-emoji"
-                          }
-                          type="button"
-                          key={emoji}
-                          onClick={() => void saveReaction(emoji)}
-                          disabled={isSavingReaction}
-                          aria-label={`Reaccionar con ${emoji}`}
-                        >
-                          {emoji}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <span className="reaction-picker-owner">¿Quien sos?</span>
-                    <div className="reaction-owner-row">
-                      {albumOwners.map((owner) => (
-                        <button className="reaction-owner-button" type="button" key={owner} onClick={() => chooseReactionOwner(owner)}>
-                          {owner}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-                {reactionError ? <span className="reaction-picker-error">{reactionError}</span> : null}
-              </motion.div>
-            </motion.div>
-          </>
+          <ReactionPicker
+            key="reactions"
+            photoTitle={reactionTarget.polaroid.memoryTitle}
+            x={reactionTarget.x}
+            y={reactionTarget.y}
+            placement={reactionTarget.placement}
+            owner={reactionOwner}
+            current={
+              reactionOwner
+                ? (reactionOverrides[reactionTarget.polaroid.id] ?? reactionTarget.polaroid.image.reactions)[reactionOwner]
+                : undefined
+            }
+            saving={isSavingReaction}
+            error={reactionError}
+            onChooseOwner={chooseReactionOwner}
+            onPick={(emoji) => void saveReaction(emoji)}
+            onClose={() => setReactionTarget(null)}
+          />
         ) : null}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {selectedPolaroid ? (
-          <motion.div
-            className="photo-lightbox"
-            role="dialog"
-            aria-modal="true"
-            aria-label={selectedPolaroid.memoryTitle}
-            initial={reduceMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={reduceMotion ? undefined : { opacity: 0 }}
-            transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-          >
-            <motion.button
-              className="lightbox-backdrop"
-              type="button"
-              onClick={() => setSelectedPolaroid(null)}
-              aria-label="Cerrar visor"
-              initial={reduceMotion ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={reduceMotion ? undefined : { opacity: 0 }}
-              transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
-            />
-            <motion.figure
-              className="lightbox-photo-card"
-              initial={reduceMotion ? false : { opacity: 0, scale: 0.94, y: 28, rotateZ: -1.5 }}
-              animate={{ opacity: 1, scale: 1, y: 0, rotateZ: 0 }}
-              exit={reduceMotion ? undefined : { opacity: 0, scale: 0.98, y: 12, rotateZ: 0.6 }}
-              transition={{ type: "spring", stiffness: 190, damping: 22, mass: 0.82 }}
+      {reactionBurst ? (
+        <div
+          className="reaction-burst"
+          key={reactionBurst.id}
+          style={{ left: reactionBurst.x, top: reactionBurst.y }}
+          aria-hidden
+        >
+          {BURST_PATHS.map(({ x, y, scale, rotate }, index) => (
+            <motion.span
+              key={index}
+              initial={{ x: 0, y: 0, scale: 0.3, rotate: 0, opacity: 1 }}
+              animate={{ x, y, scale, rotate, opacity: 0 }}
+              transition={{
+                duration: 1.15,
+                delay: index * 0.035,
+                ease: [0.16, 1, 0.3, 1],
+                opacity: { duration: 0.5, delay: 0.6 + index * 0.035 },
+              }}
             >
-              <button className="icon-button lightbox-close" type="button" onClick={() => setSelectedPolaroid(null)} aria-label="Cerrar foto">
-                <X aria-hidden size={20} weight="bold" />
-              </button>
-              <div className="lightbox-image-wrap">
-                <Image
-                  src={selectedPolaroid.image.secureUrl}
-                  alt={selectedPolaroid.image.altText || selectedPolaroid.memoryTitle}
-                  fill
-                  sizes="100vw"
-                  className="lightbox-image"
-                  priority
-                />
-              </div>
-              <figcaption>
-                <strong>{selectedPolaroid.memoryTitle}</strong>
-                <span>{formatPolaroidMeta(selectedPolaroid.memoryDate, selectedPolaroid.location)}</span>
-                {selectedPolaroid.description ? <p>{selectedPolaroid.description}</p> : null}
-              </figcaption>
-            </motion.figure>
-          </motion.div>
-        ) : null}
+              {reactionBurst.emoji}
+            </motion.span>
+          ))}
+        </div>
+      ) : null}
+
+      <AnimatePresence>
+        {viewerIndex === null ? null : (
+          <PhotoViewer
+            key="viewer"
+            polaroids={polaroids}
+            index={viewerIndex}
+            reactionOverrides={reactionOverrides}
+            reacting={reactionTarget !== null}
+            onReact={openReactionPicker}
+            onNavigate={setViewerIndex}
+            onClose={() => setViewerIndex(null)}
+          />
+        )}
       </AnimatePresence>
-    </main>
+    </div>
   );
 }
 
-function BookPage({
+/** Memoized: turning a page only draws again the ones that come in and out of view. */
+const BookPage = memo(function BookPage({
   page,
   pageIndex,
   priority,
-  activeWithoutFlip,
+  nearby,
+  active,
   onSelectPolaroid,
   onReactToPolaroid,
   reactionOverrides,
@@ -536,35 +576,47 @@ function BookPage({
   page: AlbumPolaroidPage | null;
   pageIndex: number;
   priority: boolean;
-  activeWithoutFlip: boolean;
+  /** Close enough to download its photos before it is turned to. */
+  nearby: boolean;
+  active: boolean;
   onSelectPolaroid: (polaroid: AlbumPolaroid) => void;
   onReactToPolaroid: (polaroid: AlbumPolaroid, point: { x: number; y: number }) => void;
   reactionOverrides: Record<string, PhotoReactions>;
 }) {
+  const design = getPageDesign(pageIndex);
+
   return (
     <div
-      className={`real-book-page real-book-page-${pageIndex % 2 === 0 ? "left" : "right"} scrapbook-theme-${(pageIndex % 3) + 1} ${activeWithoutFlip ? "real-book-page-active" : ""}`}
+      className={`real-book-page real-book-page-${pageIndex % 2 === 0 ? "left" : "right"} design-${design.name}`}
+      // page-flip adds its own classes here, so what changes goes in an attribute.
+      data-active={active}
     >
       <PageInner
         page={page}
+        design={design}
         priority={priority}
+        nearby={nearby}
         onSelectPolaroid={onSelectPolaroid}
         onReactToPolaroid={onReactToPolaroid}
         reactionOverrides={reactionOverrides}
       />
     </div>
   );
-}
+});
 
 function PageInner({
   page,
+  design,
   priority,
+  nearby,
   onSelectPolaroid,
   onReactToPolaroid,
   reactionOverrides,
 }: {
   page: AlbumPolaroidPage | null | undefined;
+  design: PageDesign;
   priority: boolean;
+  nearby: boolean;
   onSelectPolaroid?: (polaroid: AlbumPolaroid) => void;
   onReactToPolaroid?: (polaroid: AlbumPolaroid, point: { x: number; y: number }) => void;
   reactionOverrides: Record<string, PhotoReactions>;
@@ -573,24 +625,22 @@ function PageInner({
 
   return (
     <div className="page-inner">
-      <div className="scrapbook-layer" aria-hidden>
-        <span className="scrapbook-doodle scrapbook-doodle-stars" />
-        <span className="scrapbook-doodle scrapbook-doodle-heart" />
-        <span className="scrapbook-doodle scrapbook-doodle-line" />
-        <span className="scrapbook-washi scrapbook-washi-left" />
-        <span className="scrapbook-washi scrapbook-washi-right" />
+      <div className="page-charms" aria-hidden>
+        <PageCharm design={design.name} nearby={nearby} />
       </div>
       <div className="page-header">
-        <span>{page ? `Hoja ${page.pageNumber}` : "Nueva hoja"}</span>
+        <span>{page ? `Hoja ${page.pageNumber === 9 ? "9 ¾" : page.pageNumber}` : "Nueva hoja"}</span>
       </div>
-      <p className="page-hand-note">{page ? getPageNote(page.pageNumber) : "aca va el proximo recuerdo"}</p>
-      <div className="polaroid-grid">
+      <p className="page-hand-note">{page ? design.note : "aca va el proximo recuerdo"}</p>
+      <div className={`polaroid-grid photos-${design.layout}`}>
         {page?.polaroids.map((polaroid, polaroidIndex) => (
           <PolaroidCard
             key={polaroid.id}
             polaroid={polaroid}
             polaroidIndex={polaroidIndex}
+            wide={isWidePlace(design.layout, polaroidIndex)}
             priority={priority}
+            nearby={nearby}
             reactions={reactionOverrides[polaroid.id] ?? polaroid.image.reactions}
             onSelect={() => onSelectPolaroid?.(polaroid)}
             onReact={(point) => onReactToPolaroid?.(polaroid, point)}
@@ -614,6 +664,9 @@ function PageInner({
           </Link>
         ))}
       </div>
+      {design.name === "map" || emptySlots > 0 ? (
+        <Walkers layout={design.layout} firstEmptyPlace={design.name === "map" ? null : 4 - emptySlots} />
+      ) : null}
     </div>
   );
 }
@@ -621,14 +674,18 @@ function PageInner({
 function PolaroidCard({
   polaroid,
   polaroidIndex,
+  wide,
   priority,
+  nearby,
   reactions,
   onSelect,
   onReact,
 }: {
   polaroid: AlbumPolaroid;
   polaroidIndex: number;
+  wide: boolean;
   priority: boolean;
+  nearby: boolean;
   reactions: PhotoReactions;
   onSelect: () => void;
   onReact: (point: { x: number; y: number }) => void;
@@ -636,7 +693,7 @@ function PolaroidCard({
   const longPressTimer = useRef<number | null>(null);
   const pointerStart = useRef({ x: 0, y: 0 });
   const suppressClickUntil = useRef(0);
-  const visibleReactions = albumOwners.flatMap((owner) => (reactions[owner] ? [{ owner, emoji: reactions[owner] }] : []));
+  const visibleReactions = listPhotoReactions(reactions);
 
   useEffect(
     () => () => {
@@ -672,6 +729,14 @@ function PolaroidCard({
   }
 
   function movePointer(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.pointerType === "mouse") {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      const x = (event.clientX - bounds.left) / bounds.width - 0.5;
+      const y = (event.clientY - bounds.top) / bounds.height - 0.5;
+      event.currentTarget.style.setProperty("--tilt-x", `${-y * POLAROID_TILT_DEGREES}deg`);
+      event.currentTarget.style.setProperty("--tilt-y", `${x * POLAROID_TILT_DEGREES}deg`);
+    }
+
     if (
       Math.hypot(event.clientX - pointerStart.current.x, event.clientY - pointerStart.current.y) > 10
     ) {
@@ -693,6 +758,7 @@ function PolaroidCard({
     <button
       className={`polaroid polaroid-button polaroid-${polaroidIndex + 1}`}
       type="button"
+      data-polaroid={polaroid.id}
       onPointerDown={startLongPress}
       onPointerMove={movePointer}
       onPointerUp={cancelLongPress}
@@ -719,12 +785,13 @@ function PolaroidCard({
     >
       <span className="polaroid-image-wrap">
         <Image
-          src={getPolaroidImageSrc(polaroid.image.secureUrl)}
+          src={wide ? getCloudinaryCrop(polaroid.image.secureUrl, 520, 340) : getCloudinaryCrop(polaroid.image.secureUrl, 420, 520)}
           alt={polaroid.image.altText || polaroid.memoryTitle}
           fill
           sizes={POLAROID_IMAGE_SIZES}
           className="polaroid-image"
-          priority={priority && polaroidIndex < 2}
+          loading={priority || nearby ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "auto"}
           unoptimized
           draggable={false}
         />
@@ -750,7 +817,7 @@ function PolaroidCard({
   );
 }
 
-function isPageInCurrentView(pageIndex: number, currentPage: number, bookOrientation: "portrait" | "landscape"): boolean {
+function isPageInCurrentView(pageIndex: number, currentPage: number, bookOrientation: "portrait" | "landscape" | null): boolean {
   if (bookOrientation === "portrait") {
     return pageIndex === currentPage;
   }
@@ -772,34 +839,3 @@ function shouldTuneFlipForTouchDevice(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 700px), (pointer: coarse)").matches;
 }
 
-function getPolaroidImageSrc(src: string): string {
-  if (!src.includes(CLOUDINARY_UPLOAD_PATH)) {
-    return src;
-  }
-
-  return src.replace(CLOUDINARY_UPLOAD_PATH, `${CLOUDINARY_UPLOAD_PATH}f_auto,q_auto:eco,c_fill,w_420,h_520/`);
-}
-
-function getPageNote(pageNumber: number): string {
-  const notes = ["momentos que guardo", "un pedacito nuestro", "fotos con historia"];
-  return notes[(pageNumber - 1) % notes.length]!;
-}
-
-function formatPolaroidMeta(memoryDate: string | null, location: string): string {
-  const pieces = [];
-
-  if (memoryDate) {
-    pieces.push(
-      new Intl.DateTimeFormat("es", {
-        day: "numeric",
-        month: "short",
-      }).format(new Date(`${memoryDate}T00:00:00`)),
-    );
-  }
-
-  if (location) {
-    pieces.push(location);
-  }
-
-  return pieces.join(" - ");
-}

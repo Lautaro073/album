@@ -110,7 +110,7 @@ export function PushNotificationButton() {
               <X aria-hidden size={18} weight="bold" />
             </button>
             <div>
-              <p className="small-caps">Notificaciones</p>
+              <p className="small-caps">Correo lechuza</p>
               <h2 id="push-dialog-title">¿De quien es este celular?</h2>
               <p>Asi el album puede avisarle al otro cuando se guarde un recuerdo nuevo.</p>
             </div>

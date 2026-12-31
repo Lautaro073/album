@@ -34,25 +34,22 @@ body {
   margin: 0;
   color: var(--ink);
   background:
-    radial-gradient(circle at 18% -8%, rgb(154 47 87 / 12%), transparent 34%),
-    radial-gradient(circle at 82% 8%, rgb(23 59 122 / 8%), transparent 28%),
-    linear-gradient(90deg, rgb(92 66 48 / 4%) 0 1px, transparent 1px 9px),
-    linear-gradient(180deg, rgb(255 255 255 / 78%), transparent 46%),
-    var(--background);
+    radial-gradient(ellipse 90% 70% at 24% 0%, rgb(255 250 240 / 92%), transparent 70%),
+    radial-gradient(ellipse 80% 70% at 100% 100%, rgb(122 62 74 / 20%), transparent 72%),
+    #ecdfd2;
   font-family: var(--font-geist), system-ui, sans-serif;
   letter-spacing: 0;
 }
 
+/* Linen weave of the tablecloth. */
 body::before {
   content: "";
   position: fixed;
   z-index: -1;
   inset: 0;
-  opacity: 0.42;
   background-image:
-    linear-gradient(115deg, rgb(255 255 255 / 42%), transparent 38%),
-    repeating-radial-gradient(circle at 12% 18%, rgb(55 32 37 / 5%) 0 1px, transparent 1px 4px);
-  mix-blend-mode: multiply;
+    repeating-linear-gradient(0deg, rgb(110 74 58 / 5%) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgb(255 255 255 / 20%) 0 1px, transparent 1px 3px);
   pointer-events: none;
 }
 
@@ -77,6 +74,54 @@ a {
 .new-memory-page {
   min-height: 100dvh;
   padding: max(18px, env(safe-area-inset-top)) 18px max(22px, env(safe-area-inset-bottom));
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The cover, the pages and the 3D canvas share one cell, so the canvas scrolls with them. */
+.album-root {
+  position: relative;
+  display: grid;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+/* While it is closed, opening or closing, the album is exactly one screen tall. */
+.album-root:not([data-phase="open"]) {
+  height: 100dvh;
+}
+
+.album-root > .album-shell {
+  position: relative;
+  z-index: 1;
+  grid-area: 1 / 1;
+}
+
+.album-root > .cover-intro-shell {
+  z-index: 2;
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+
+.album-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 420ms var(--ease-out);
+}
+
+.album-root[data-scene="ready"] .album-canvas {
+  opacity: 1;
 }
 
 .login-page {
@@ -239,6 +284,7 @@ h2 {
 .icon-button {
   width: 48px;
   min-width: 48px;
+  min-height: 48px;
   padding: 0;
   border: 1px solid var(--line);
   background: rgb(255 255 255 / 84%);
@@ -287,6 +333,7 @@ h2 {
 }
 
 .cover-intro {
+  --cover-width: 340px;
   display: grid;
   gap: 20px;
   justify-items: center;
@@ -709,17 +756,71 @@ h2 {
 
 .story-closed-book {
   display: block;
-  width: min(100%, 340px);
+  /* The whole album and the line below it always fit in the screen. */
+  width: min(100%, var(--cover-width), calc((100dvh - 158px) * 0.739));
   aspect-ratio: 340 / 460;
   padding: 0;
   border-radius: 4px 12px 12px 4px;
   background: transparent;
   box-shadow: none;
   transform-style: preserve-3d;
+  touch-action: pan-y;
 }
 
 .story-closed-book:hover {
   box-shadow: none;
+}
+
+.story-closed-book:focus-visible {
+  outline: 3px solid rgb(154 47 87 / 70%);
+  outline-offset: 14px;
+}
+
+/* The 3D album takes over from the flat cover, which stays as the button. */
+.story-closed-book > * {
+  transition: opacity 320ms var(--ease-out);
+}
+
+.album-root[data-scene="ready"] .story-closed-book > * {
+  opacity: 0;
+}
+
+.album-root[data-scene="ready"] .story-closed-book {
+  cursor: grab;
+}
+
+.album-root[data-scene="ready"] .story-closed-book:active {
+  cursor: grabbing;
+}
+
+.cover-hint {
+  position: absolute;
+  right: 18px;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  left: 18px;
+  margin: 0;
+  color: rgb(72 40 46 / 78%);
+  font-family: var(--font-hand), cursive;
+  font-size: clamp(1.1rem, 5.4vw, 1.42rem);
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+  transition: opacity 240ms var(--ease-out);
+  animation: cover-hint-in 700ms var(--ease-out) both;
+}
+
+.cover-hint strong {
+  display: block;
+  color: var(--accent-strong);
+  font-size: 1.24em;
+}
+
+.cover-hint-caught {
+  animation: cover-hint-caught 3.4s var(--ease-out) both;
+}
+
+.album-root[data-phase="opening"] .cover-hint {
+  opacity: 0;
 }
 
 .story-closed-book::before,
@@ -1114,29 +1215,24 @@ h2 {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 10px;
-  overflow: hidden;
+  transition: opacity 200ms var(--ease-out);
+}
+
+/* Not zero: the browser then paints the pages in advance and they show without a stutter. */
+.story-shell[data-waiting="true"] {
+  opacity: 0.001;
+  will-change: opacity;
 }
 
 .story-header {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) 48px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  width: min(100%, 1080px);
+  width: min(100%, 1148px);
   margin: 0 auto;
 }
 
-.story-header h1 {
-  margin: 0;
-  color: var(--blue-ink);
-  font-size: clamp(2rem, 8vw, 3.4rem);
-  font-weight: 830;
-  line-height: 1.05;
-  text-align: center;
-  text-shadow:
-    0 1px 0 rgb(255 255 255 / 78%),
-    0 18px 44px rgb(23 59 122 / 10%);
-}
 
 .topbar-spacer {
   width: 48px;
@@ -1204,6 +1300,7 @@ h2 {
 }
 
 .book-stage {
+  touch-action: pan-y;
   perspective: 1800px;
   display: grid;
   align-items: center;
@@ -1213,148 +1310,106 @@ h2 {
 .real-book {
   position: relative;
   display: block;
-  width: min(100%, 1080px);
+  /* The spread is 1.44 times as wide as it is tall, and it has to fit in the screen. */
+  width: min(100%, 1148px, max(300px, calc((100dvh - 218px) * 1.44 + 28px)));
   margin: 0 auto;
   padding: 14px;
-  transform-style: preserve-3d;
-  box-shadow: 0 28px 68px rgb(42 28 32 / 22%);
 }
 
 .page-flip-book {
   position: relative;
   z-index: 2;
   width: 100%;
-  min-height: min(660px, calc(100dvh - 198px));
   margin: 0 auto;
 }
 
-.page-flip-book.stf__parent {
-  border-radius: 24px;
-  overflow: visible;
-}
 
-.page-flip-book .stf__wrapper {
-  border-radius: 24px;
-  overflow: visible;
-}
 
-.page-flip-book .stf__block {
-  overflow: visible;
-}
 
-.real-book::before {
-  content: "";
-  position: absolute;
-  inset: 10px;
-  z-index: 0;
-  border-radius: 24px;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 16%) inset;
-  pointer-events: none;
-}
 
 .real-book::after {
   content: "";
   position: absolute;
   z-index: -1;
-  right: 42px;
-  bottom: -24px;
-  left: 42px;
-  height: 38px;
+  right: 4%;
+  bottom: -20px;
+  left: 4%;
+  height: 40px;
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgb(67 36 43 / 22%), transparent 68%);
+  background: radial-gradient(ellipse at center, rgb(67 36 43 / 34%), transparent 68%);
   pointer-events: none;
 }
 
+/* Flat boards while the 3D album is not there. */
 .book-board {
   position: absolute;
   z-index: 0;
   top: 0;
   bottom: 0;
-  width: calc(50% + 18px);
-  border: 1px solid rgb(80 35 47 / 26%);
-  background:
-    linear-gradient(90deg, rgb(36 8 20 / 18%), transparent 12%, transparent 88%, rgb(36 8 20 / 16%)),
-    linear-gradient(135deg, rgb(255 255 255 / 15%), transparent),
-    repeating-linear-gradient(0deg, rgb(255 255 255 / 4%) 0 1px, transparent 1px 10px),
-    linear-gradient(145deg, #6f1f3d, #a6325b 54%, #451326);
+  width: 50%;
+  background: linear-gradient(145deg, #5f2138, #4a1226 60%, #35101d);
+  box-shadow: inset 0 0 0 1px rgb(255 226 214 / 10%);
+  transition: opacity 420ms var(--ease-out);
 }
 
-.book-board::after {
-  content: "";
-  position: absolute;
-  top: 18px;
-  bottom: 18px;
-  width: 13px;
-  border-radius: 999px;
-  background:
-    repeating-linear-gradient(0deg, rgb(255 250 243 / 70%) 0 7px, rgb(214 196 177 / 62%) 7px 9px);
-  opacity: 0.58;
+.album-root[data-scene="ready"] .book-board,
+.album-root[data-scene="ready"] .real-book::after {
+  opacity: 0;
 }
 
-.book-board-left::after {
-  left: 10px;
-}
 
-.book-board-right::after {
-  right: 10px;
-}
+
 
 .book-board-left {
   left: 0;
-  border-radius: 32px 10px 10px 32px;
-  box-shadow: inset -18px 0 38px rgb(0 0 0 / 18%);
+  border-radius: 14px 0 0 14px;
 }
 
 .book-board-right {
   right: 0;
-  border-radius: 10px 32px 32px 10px;
-  box-shadow: inset 18px 0 38px rgb(0 0 0 / 18%);
+  border-radius: 0 14px 14px 0;
 }
 
 .book-orientation-portrait {
-  width: min(100%, 570px);
+  width: min(100%, 570px, max(300px, calc((100dvh - 218px) * 0.72 + 28px)));
 }
 
 .book-orientation-portrait .book-board-left {
   width: 100%;
-  border-radius: 30px;
+  border-radius: 14px;
 }
 
-.book-orientation-portrait .book-board-right,
-.book-orientation-portrait .real-book-gutter,
-.book-orientation-portrait .book-leather-lip {
+.book-orientation-portrait .book-board-right {
   display: none;
 }
 
-.book-orientation-portrait .real-book-page-left,
-.book-orientation-portrait .real-book-page-right {
-  border-radius: 22px;
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 42%),
-    inset 0 -18px 34px rgb(132 83 55 / 6%);
+/* On a phone every page rests on the right side of the book. */
+.book-orientation-portrait .real-book-page-left {
+  --fold: 90deg;
+  border-radius: 2px 7px 7px 2px;
 }
 
 .real-book-page {
+  --page: #fbf2e3;
+  --page-ink: 78 53 45;
+  --page-sheen: 34%;
+  /* Direction in which the page moves away from the spine. */
+  --fold: 90deg;
   position: relative;
   z-index: 1;
-  min-height: min(660px, calc(100dvh - 198px));
   overflow: hidden;
-  border: 1px solid #eadfd5;
   background:
-    radial-gradient(circle at 84% 12%, rgb(154 47 87 / 5%), transparent 18%),
-    radial-gradient(circle at 48% 110%, rgb(126 82 58 / 11%), transparent 36%),
-    radial-gradient(circle at 30% 18%, rgb(255 255 255 / 76%), transparent 22%),
-    linear-gradient(90deg, rgb(120 72 52 / 10%), transparent 14%, transparent 87%, rgb(120 72 52 / 8%)),
-    linear-gradient(90deg, rgb(30 22 18 / 2.5%) 0 1px, transparent 1px 18px),
-    repeating-linear-gradient(0deg, transparent 0 29px, rgb(143 36 69 / 3.2%) 29px 30px),
-    var(--paper);
+    linear-gradient(var(--fold), rgb(62 34 28 / 34%), rgb(62 34 28 / 12%) 3%, transparent 11%),
+    linear-gradient(var(--fold), transparent 9%, rgb(255 255 255 / var(--page-sheen)) 19%, transparent 34%),
+    radial-gradient(ellipse at 50% 120%, rgb(126 82 58 / 14%), transparent 52%),
+    url("/paper.webp") 0 0 / 200px,
+    var(--page-art, linear-gradient(transparent, transparent)),
+    var(--page);
   backface-visibility: hidden;
   contain: paint style;
+  container-type: inline-size;
 }
 
-.page-flip-book.stf__parent .real-book-page {
-  min-height: 0;
-}
 
 .page-flip-book:not(.stf__parent) {
   display: grid;
@@ -1365,98 +1420,31 @@ h2 {
   display: none;
 }
 
-.page-flip-book:not(.stf__parent) .real-book-page-active,
-.page-flip-book:not(.stf__parent) .real-book-page-active + .real-book-page {
+.page-flip-book:not(.stf__parent) .real-book-page[data-active="true"],
+.page-flip-book:not(.stf__parent) .real-book-page[data-active="true"] + .real-book-page {
   display: block;
+  aspect-ratio: 0.72;
 }
 
-.real-book-page::before {
-  content: "";
-  position: absolute;
-  inset: 10px 0;
-  border-top: 1px solid rgb(95 52 31 / 9%);
-  border-bottom: 1px solid rgb(95 52 31 / 8%);
-  pointer-events: none;
-}
 
 .real-book-page-left {
-  border-radius: 22px 5px 5px 22px;
-  transform-origin: right center;
-  box-shadow:
-    inset -22px 0 34px rgb(72 38 24 / 13%),
-    inset 0 -16px 34px rgb(132 83 55 / 5%);
+  --fold: 270deg;
+  border-radius: 7px 2px 2px 7px;
 }
 
 .real-book-page-right {
-  border-radius: 5px 22px 22px 5px;
-  transform-origin: left center;
-  box-shadow:
-    inset 22px 0 34px rgb(72 38 24 / 13%),
-    inset 0 -16px 34px rgb(132 83 55 / 5%);
-}
-
-.real-book-page::after,
-.turning-sheet-face::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle at 28% 12%, rgb(255 255 255 / 70%), transparent 26%),
-    linear-gradient(90deg, transparent, rgb(255 255 255 / 20%), transparent);
-  pointer-events: none;
-}
-
-.real-book-gutter {
-  position: absolute;
-  z-index: 45;
-  top: 12px;
-  bottom: 12px;
-  left: 50%;
-  width: 38px;
-  transform: translateX(-50%);
-  border-radius: 999px;
-  background:
-    radial-gradient(ellipse at 50% 50%, rgb(255 255 255 / 62%), transparent 58%),
-    linear-gradient(90deg, rgb(25 12 15 / 28%), rgb(255 255 255 / 46%), rgb(25 12 15 / 22%)),
-    repeating-linear-gradient(0deg, transparent 0 30px, rgb(255 255 255 / 34%) 30px 31px);
-  pointer-events: none;
-}
-
-.book-leather-lip {
-  position: absolute;
-  z-index: 44;
-  top: 0;
-  bottom: 0;
-  left: calc(50% - 4px);
-  width: 8px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #5f1c37, #a73a60 48%, #5f1c37);
-  box-shadow:
-    0 0 20px rgb(42 28 32 / 22%),
-    inset 1px 0 0 rgb(255 255 255 / 18%);
+  border-radius: 2px 7px 7px 2px;
 }
 
 .page-inner {
-  position: relative;
+  position: absolute;
   z-index: 1;
+  inset: 0;
   display: grid;
-  min-height: 100%;
-  grid-template-rows: auto auto 1fr;
-  padding: 20px;
+  grid-template-rows: var(--page-head, auto) minmax(0, 1fr);
+  padding: 4.4% 5.4% var(--page-foot, 9%);
 }
 
-.page-inner::before {
-  content: "";
-  position: absolute;
-  top: 18px;
-  left: 18px;
-  width: 46px;
-  height: 11px;
-  border-radius: 999px;
-  background: rgb(194 145 128 / 18%);
-  transform: rotate(-6deg);
-  pointer-events: none;
-}
 
 .page-inner-empty {
   place-items: center;
@@ -1473,31 +1461,34 @@ h2 {
 }
 
 .page-header {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: 10px;
-  color: rgb(143 36 69 / 70%);
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: uppercase;
+  position: absolute;
+  right: 0;
+  bottom: 1.5%;
+  left: 0;
+  color: rgb(var(--page-ink) / 62%);
+  font-family: var(--font-hand), cursive;
+  font-size: clamp(0.92rem, 2.4vw, 1.1rem);
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
 }
 
 .page-hand-note {
   position: relative;
   z-index: 2;
-  width: max-content;
-  max-width: 70%;
-  margin: -8px 0 2px;
-  color: rgb(78 53 45 / 68%);
+  max-width: 66%;
+  margin: 0;
+  color: rgb(var(--page-ink) / 88%);
   font-family: var(--font-hand), cursive;
-  font-size: clamp(1rem, 2.8vw, 1.42rem);
+  font-size: 1.2rem;
+  font-size: clamp(1.1rem, 5.3cqw, 1.8rem);
   font-weight: 700;
-  line-height: 1;
-  transform: rotate(-2deg);
+  line-height: 1.05;
+  transform: rotate(-1.6deg);
+  transform-origin: 0 100%;
 }
 
-.scrapbook-layer {
+.page-charms {
   position: absolute;
   z-index: 0;
   inset: 0;
@@ -1505,168 +1496,669 @@ h2 {
   pointer-events: none;
 }
 
-.scrapbook-doodle,
-.scrapbook-washi {
+.page-charms > * {
   position: absolute;
-  display: block;
 }
 
-.scrapbook-doodle-stars {
-  right: 24px;
-  bottom: 28px;
-  width: 90px;
-  height: 74px;
-  opacity: 0.26;
-  background:
-    radial-gradient(circle, #5a463f 0 1px, transparent 2px) 0 0 / 18px 18px,
-    radial-gradient(circle, #9a2f57 0 1px, transparent 2px) 8px 9px / 24px 24px;
-  transform: rotate(-8deg);
+/* Page designs. Each one sets its paper, its ink, its drawing and the look of its photos. */
+
+.design-hall {
+  --page: #2b2422;
+  --page-ink: 255 240 226;
+  --page-sheen: 7%;
+  --page-art:
+    radial-gradient(circle at 47% 5%, #fff6df 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 96% 13%, #fff6df 0 1px, transparent 1.7px),
+    radial-gradient(circle at 3% 38%, #fff6df 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 50% 49%, #fff6df 0 1.1px, transparent 1.8px),
+    radial-gradient(circle at 97% 58%, #fff6df 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 49% 78%, #fff6df 0 0.8px, transparent 1.5px),
+    radial-gradient(circle at 12% 97%, #fff6df 0 1px, transparent 1.7px),
+    radial-gradient(circle at 84% 96%, #fff6df 0 0.8px, transparent 1.5px);
 }
 
-.scrapbook-doodle-heart {
-  left: 22px;
-  bottom: 24px;
-  width: 42px;
-  height: 36px;
-  opacity: 0.22;
-  border: 2px solid #9a2f57;
-  border-top: 0;
-  border-left: 0;
-  border-radius: 50% 0 50% 50%;
-  transform: rotate(42deg);
+.design-map {
+  --page: #ecdcb8;
+  --page-ink: 91 53 23;
+  --page-sheen: 18%;
+  --page-art: url("/pages/map.svg") 0 0 / 100% 100%;
+  --card: #f8eed6;
+  --card-title: #3d2614;
+  --card-meta: #7d5d3c;
+  --card-note: #7a451b;
 }
 
-.scrapbook-doodle-line {
-  right: 18px;
-  top: 42px;
-  width: 82px;
-  height: 36px;
-  opacity: 0.23;
-  border-top: 2px solid #173b7a;
+.design-station {
+  --page: #7d2b23;
+  --page-ink: 255 238 218;
+  --page-sheen: 8%;
+  --page-head: 7.5%;
+  --page-art:
+    radial-gradient(ellipse at 50% 34%, transparent 42%, rgb(38 8 6 / 52%)), url("/pages/brick.svg") 0 0 / 42px 34px;
+  --card: #f7e8c4;
+  --card-title: #5a1a22;
+  --card-meta: #8a5a3a;
+  --card-note: #6d3322;
+}
+
+.design-sky {
+  --page: linear-gradient(168deg, #0d1533, #1b2959 60%, #30306a);
+  --page-ink: 255 236 190;
+  --page-sheen: 7%;
+  --page-head: 8.5%;
+  --page-art: url("/pages/sky.webp") 0 0 / 100% 100%;
+  --card: linear-gradient(160deg, #26356f, #1a2553);
+  --card-title: #fff1cb;
+  --card-meta: #b9c2e8;
+  --card-note: #f5d890;
+}
+
+.design-owl {
+  --page: #f3e6c6;
+  --page-ink: 28 92 66;
+  --page-sheen: 26%;
+  --page-head: 11%;
+  --page-art: url("/pages/letter.svg") 0 0 / 100% 100%;
+  --card: #fffbee;
+}
+
+.design-potion {
+  --page: linear-gradient(165deg, #fdeceb, #f6cbd3 58%, #ecb2c6);
+  --page-ink: 128 34 68;
+  --page-head: 11.5%;
+  --page-art: url("/pages/potion.webp") 0 0 / 100% 100%;
+  --card: linear-gradient(160deg, #ffffff, #fff3f5);
+  --card-note: #a83a5e;
+}
+
+.design-pitch {
+  --page: linear-gradient(180deg, #a4d0ea, #d5ebf3 58%, #eff4dd);
+  --page-ink: 24 62 92;
+  --page-head: 12%;
+  --page-art: url("/pages/pitch.svg") 0 0 / 100% 100%;
+  --card-note: #2f5f86;
+}
+
+/* These eight have a piece modeled in 3D on their top corner. */
+:is(.design-vault, .design-tea, .design-tales, .design-candy, .design-time, .design-snow, .design-waltz, .design-hat) {
+  --page-head: 12.5%;
+  --page-foot: 12%;
+}
+
+/* Someone lives under these photos. */
+.design-waltz,
+.design-hat {
+  --page-foot: 13.6%;
+}
+
+.design-vault {
+  --loop: 3.2s;
+  --page: #0f3b36;
+  --page-ink: 255 231 173;
+  --page-sheen: 7%;
+  --page-art: url("/pages/vault.webp") 0 0 / 100% 100%;
+  --card: #fdf1d3;
+  --card-title: #133936;
+  --card-meta: #665237;
+  --card-note: #874325;
+}
+
+.design-tea {
+  --loop: 2.8s;
+  --page: #cfeadb;
+  --page-ink: 22 78 66;
+  --page-art: url("/pages/tea.webp") 0 0 / 100% 100%;
+  --card: #fffdf4;
+  --card-title: #134740;
+  --card-meta: #51675b;
+  --card-note: #a33349;
+}
+
+.design-tales {
+  --loop: 3.6s;
+  --page: #55291a;
+  --page-ink: 255 234 194;
+  --page-sheen: 7%;
+  --page-art: url("/pages/tales.webp") 0 0 / 100% 100%;
+  --card: #fdf0d2;
+  --card-title: #4b2115;
+  --card-meta: #7a5a42;
+  --card-note: #8c2f3a;
+}
+
+.design-candy {
+  --loop: 2.6s;
+  --page: #ffe6d3;
+  --page-ink: 132 22 62;
+  --page-art: url("/pages/candy.webp") 0 0 / 100% 100%;
+  --card: #fffbf6;
+  --card-title: #87113d;
+  --card-meta: #6c5566;
+  --card-note: #0f6a66;
+}
+
+.design-time {
+  --loop: 4s;
+  --page: #241d1c;
+  --page-ink: 255 224 177;
+  --page-sheen: 7%;
+  --page-art: url("/pages/time.webp") 0 0 / 100% 100%;
+  --card: #f4e7cb;
+  --card-title: #33271f;
+  --card-meta: #6d5a45;
+  --card-note: #87401f;
+}
+
+.design-snow {
+  --loop: 3.4s;
+  --page: #6f7db4;
+  --page-ink: 255 255 255;
+  --page-sheen: 10%;
+  --page-art: url("/pages/snow.webp") 0 0 / 100% 100%;
+  --card: #fbfdff;
+  --card-title: #223961;
+  --card-meta: #51628a;
+  --card-note: #a13350;
+}
+
+.design-waltz {
+  --loop: 2.8s;
+  --page: #5d1430;
+  --page-ink: 255 226 178;
+  --page-sheen: 7%;
+  --page-art: url("/pages/waltz.webp") 0 0 / 100% 100%;
+  --card: #fff4e0;
+  --card-title: #601d36;
+  --card-meta: #7d5a48;
+  --card-note: #a02c4c;
+}
+
+.design-hat {
+  --loop: 3s;
+  --page: #d9c8f3;
+  --page-ink: 66 30 104;
+  --page-art: url("/pages/hat.webp") 0 0 / 100% 100%;
+  --card: linear-gradient(160deg, #43295c, #2d1a42);
+  --card-title: #fff2dc;
+  --card-meta: #d3bdf0;
+  --card-note: #ffd98f;
+}
+
+.page-flowers {
+  top: -0.5%;
+  right: 1%;
+  width: 27%;
+  aspect-ratio: 1;
+  background: url("/flowers.webp") center / contain no-repeat;
+  transform: rotate(38deg);
+  transform-origin: 84% 78%;
+  animation: flowers-sway 5.5s ease-in-out infinite alternate;
+}
+
+.page-candle {
+  width: 1.7%;
+  height: var(--size);
+  border-radius: 1px 1px 2px 2px;
+  background: linear-gradient(90deg, #c9b48c, #fff4d8 42%, #bfa97e);
+  animation: candle-float 3.4s ease-in-out var(--delay) infinite alternate;
+}
+
+.page-candle::before,
+.page-candle::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+}
+
+.page-candle::before {
+  bottom: calc(100% - 1px);
+  width: 105%;
+  aspect-ratio: 0.52;
+  border-radius: 50% 50% 48% 48% / 74% 74% 26% 26%;
+  background: radial-gradient(ellipse at 50% 74%, #fffbe8 18%, #ffd071 46%, #f0862c 78%);
+  transform: translateX(-50%);
+  transform-origin: 50% 100%;
+  animation: candle-flicker 1.3s ease-in-out var(--delay) infinite alternate;
+}
+
+.page-candle::after {
+  bottom: 100%;
+  width: 900%;
+  aspect-ratio: 1;
   border-radius: 50%;
-  transform: rotate(10deg);
+  background: radial-gradient(circle, rgb(255 184 86 / 40%), transparent 64%);
+  transform: translate(-50%, 46%);
 }
 
-.scrapbook-washi {
-  width: 70px;
-  height: 18px;
+.page-sign {
+  top: 2.4%;
+  right: 5%;
+  border: 2px solid #8c1d2f;
+  border-radius: 5px;
+  padding: 0.34em 0.55em 0.4em;
+  background: #fdf3dc;
+  color: #8c1d2f;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(0.92rem, 2.6vw, 1.2rem);
+  font-weight: 700;
+  line-height: 1;
+  box-shadow:
+    inset 0 0 0 2px #fdf3dc,
+    inset 0 0 0 3px rgb(140 29 47 / 40%),
+    0 4px 9px rgb(24 4 4 / 46%);
+}
+
+.page-steam {
+  width: var(--size);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 250 244 / 62%), transparent 66%);
+  animation: steam 8.5s linear var(--delay) infinite;
+}
+
+.page-star {
+  width: var(--size);
+  aspect-ratio: 1;
+  background: #fff3c9;
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+  animation: star-twinkle 2.4s ease-in-out var(--delay) infinite alternate;
+}
+
+.page-comet {
+  top: 1%;
+  right: -4%;
+  width: 26%;
+  height: 2px;
   border-radius: 2px;
-  background:
-    linear-gradient(90deg, rgb(255 255 255 / 44%), transparent 18% 82%, rgb(255 255 255 / 34%)),
-    repeating-linear-gradient(90deg, rgb(142 101 75 / 14%) 0 1px, transparent 1px 7px),
-    rgb(232 213 191 / 72%);
-  box-shadow: 0 2px 6px rgb(60 33 27 / 8%);
+  background: linear-gradient(90deg, #fffdf2, rgb(255 240 200 / 0%));
+  opacity: 0;
+  animation: comet 8s ease-in 1.5s infinite;
 }
 
-.scrapbook-washi-left {
-  left: 32px;
-  top: 18px;
-  transform: rotate(-5deg);
+.page-owl {
+  top: 1.3%;
+  right: 6.5%;
+  width: 18%;
+  overflow: visible;
 }
 
-.scrapbook-washi-right {
-  right: 74px;
-  bottom: 34px;
-  transform: rotate(8deg);
+.page-owl-head {
+  transform-box: fill-box;
+  transform-origin: 50% 74%;
+  animation: owl-tilt 8s ease-in-out infinite;
 }
 
-.scrapbook-theme-2 {
-  --paper: #2a2524;
-  --ink: #fff8ef;
-  --muted: #dccbc0;
+.page-owl-lid {
+  transform: scaleY(0);
+  transform-box: fill-box;
+  transform-origin: 50% 0;
+  animation: owl-blink 4.6s linear infinite;
 }
 
-.scrapbook-theme-2.real-book-page {
-  border-color: #332d2b;
-  background:
-    radial-gradient(circle at 18% 12%, rgb(255 255 255 / 9%), transparent 22%),
-    radial-gradient(circle at 72% 86%, rgb(154 47 87 / 14%), transparent 26%),
-    repeating-linear-gradient(0deg, transparent 0 29px, rgb(255 255 255 / 5%) 29px 30px),
-    #2a2524;
+.design-owl .page-hand-note {
+  padding: 2.6% 0 0 5%;
 }
 
-.scrapbook-theme-2 .page-header,
-.scrapbook-theme-2 .page-hand-note {
-  color: rgb(255 250 243 / 72%);
-}
-
-.scrapbook-theme-2 .scrapbook-doodle-line {
-  border-color: rgb(255 250 243 / 60%);
-}
-
-.scrapbook-theme-2 .scrapbook-doodle-stars {
-  opacity: 0.38;
-  background:
-    radial-gradient(circle, rgb(255 250 243 / 82%) 0 1px, transparent 2px) 0 0 / 18px 18px,
-    radial-gradient(circle, rgb(255 250 243 / 64%) 0 1px, transparent 2px) 8px 9px / 24px 24px;
-}
-
-.turning-sheet {
+.design-owl .page-inner::after {
+  content: "";
   position: absolute;
-  z-index: 10;
-  top: 14px;
-  bottom: 14px;
-  width: calc(50% - 14px);
-  transform-style: preserve-3d;
+  z-index: 2;
+  right: 1%;
+  bottom: 0.5%;
+  width: 11.5%;
+  aspect-ratio: 1;
+  background: url("/pages/seal.svg") center / contain no-repeat;
+  filter: drop-shadow(0 2px 2px rgb(60 10 20 / 40%));
+  transform: rotate(-12deg);
   pointer-events: none;
 }
 
-.turning-sheet-shadow {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: linear-gradient(90deg, rgb(42 28 32 / 22%), transparent 45%);
-  opacity: 0.46;
+.page-potion {
+  top: 0.8%;
+  right: 6.5%;
+  width: 15%;
+  overflow: visible;
 }
 
-.turning-sheet-next {
-  right: 14px;
-  transform-origin: left center;
+.page-potion-heart {
+  opacity: 0;
+  animation: potion-heart 4.6s ease-out var(--delay) infinite;
 }
 
-.turning-sheet-previous {
-  left: 14px;
-  transform-origin: right center;
+.page-snitch {
+  top: 0;
+  left: 0;
+  width: 22%;
+  aspect-ratio: 2;
+  background: url("/snitch.webp") center / 100% auto no-repeat;
+  animation: snitch-dash 11s ease-in-out infinite;
 }
 
-.turning-sheet-face {
-  position: absolute;
-  inset: 0;
+/* The sheet of frames moves by steps under a window of one frame: 6 columns, and then the next of 6 rows. */
+.page-prop {
+  top: -0.6%;
+  right: 3.6%;
+  width: 24%;
+  aspect-ratio: 1;
   overflow: hidden;
-  border: 1px solid #eadfd5;
-  background:
-    linear-gradient(90deg, rgb(120 72 52 / 7%), transparent 12%, transparent 88%, rgb(120 72 52 / 5%)),
-    repeating-linear-gradient(0deg, transparent 0 30px, rgb(143 36 69 / 3%) 30px 31px),
-    #fffaf4;
-  backface-visibility: hidden;
 }
 
-.turning-sheet-front {
-  border-radius: 5px 22px 22px 5px;
+.page-prop img {
+  width: 600%;
+  max-width: none;
+  height: 600%;
+  animation:
+    prop-column calc(var(--loop, 3s) / 6) steps(6) infinite,
+    prop-row var(--loop, 3s) steps(6) infinite;
 }
 
-.turning-sheet-back {
-  border-radius: 22px 5px 5px 22px;
-  transform: rotateY(180deg);
+/* The flame of the library stays on its candlestick. */
+.design-tales .page-candle {
+  animation: none;
 }
+
+.page-key {
+  top: 0;
+  left: 0;
+  width: var(--size);
+  aspect-ratio: 44 / 38;
+  animation: key-flight 14s linear var(--delay) infinite;
+}
+
+.page-key svg,
+.page-cat svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.page-key-wing {
+  transform-origin: 50% 36.8%;
+  animation: key-wing 190ms ease-in-out infinite alternate;
+}
+
+.page-confetti,
+.page-snowflake {
+  width: var(--size);
+  aspect-ratio: 1;
+  animation:
+    page-fall 12s linear var(--delay) infinite,
+    page-sway 2.7s ease-in-out var(--delay) infinite alternate;
+}
+
+.page-confetti {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-5 -4 10 8.400'%3E%3Cpath d='M0 3.600C-4.600.6-4.400-3.200-1.900-3.400-.9-3.500-.2-2.800 0-2.100.2-2.800.9-3.500 1.900-3.400 4.400-3.200 4.600.6 0 3.600Z' fill='%23ec6f8d'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.page-snowflake {
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 36%, rgb(255 255 255 / 0%) 72%);
+}
+
+.page-lively-book {
+  width: var(--size);
+  height: 7%;
+  background: url("/pages/books.webp") 0 0 / 200% 100%;
+  animation: lively-book 7s ease-in-out var(--delay) infinite;
+}
+
+.page-lively-book:nth-child(even) {
+  background-position: 100% 0;
+}
+
+.page-gear {
+  animation: gear-turn linear infinite;
+}
+
+.page-light {
+  width: var(--size);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 250 220 / 90%), rgb(255 224 140 / 40%) 34%, transparent 66%);
+  transform: translate(-50%, -14%);
+  animation: light-pulse 1.4s ease-in-out var(--delay) infinite alternate;
+}
+
+.page-frog {
+  bottom: 1.1%;
+  left: 24%;
+  width: 9%;
+  animation: frog-walk 14s linear infinite;
+}
+
+.page-frog svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  transform-origin: 50% 100%;
+  animation: frog-hop 780ms infinite;
+}
+
+.page-dancers {
+  bottom: 0.9%;
+  left: 15%;
+  width: 9.6%;
+  animation: dancers-glide 16s ease-in-out infinite alternate;
+}
+
+.page-dancers svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+  transform-origin: 50% 100%;
+  animation: dancers-turn 3.2s ease-in-out infinite;
+}
+
+.page-cat {
+  bottom: 1.4%;
+  left: 5.5%;
+  width: 13%;
+  aspect-ratio: 56 / 50;
+}
+
+.page-cat-tail {
+  transform-origin: 67% 88%;
+  animation: cat-tail 2.6s ease-in-out infinite alternate;
+}
+
+.page-cat-lid {
+  opacity: 0;
+  animation: cat-blink 5.2s linear infinite;
+}
+
+.page-bubble {
+  width: var(--size);
+  aspect-ratio: 1;
+  border: 1px solid #2f8f69;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #ffffff 12%, #8ff0c6 34%, #56c596);
+  animation: bubble-rise 3.6s ease-in var(--delay) infinite;
+}
+
+/* Titles and page numbers that make room for the drawing. */
+.design-tales .page-hand-note,
+.design-waltz .page-hand-note {
+  padding-left: 6%;
+}
+
+.design-candy .page-hand-note {
+  padding-top: 5%;
+}
+
+:is(.design-tea, .design-candy, .design-hat) .page-header {
+  bottom: 3.3%;
+}
+
+/* Dark on the snow. */
+.design-snow .page-header,
+.design-snow .page-walkers {
+  --page-ink: 37 47 83;
+}
+
+/* Two pairs of footprints that appear one by one and fade away, with their names. */
+.page-walkers {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: rgb(var(--page-ink));
+  pointer-events: none;
+}
+
+.page-footprint {
+  animation: footprint 14s linear infinite both;
+}
+
+.page-walker-names g,
+.page-walkers-heart {
+  animation: walker-name 14s linear infinite both;
+}
+
+.page-walker-names path {
+  fill: #f8ebcb;
+  stroke: rgb(91 53 23 / 76%);
+  stroke-width: 0.24;
+}
+
+.page-walker-names text {
+  fill: #5b3517;
+  font-family: var(--font-hand), cursive;
+  font-size: 3.2px;
+  font-weight: 700;
+}
+
+.page-walkers-heart {
+  fill: #b3304f;
+}
+
+/* How the four photos are placed. */
 
 .polaroid-grid {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  grid-template-rows: repeat(12, minmax(0, 1fr));
-  gap: 0;
-  min-height: 0;
   height: 100%;
-  align-content: center;
+  padding: 3.5% 1.5% 0;
+}
+
+.photos-grid,
+.photos-corridor {
+  grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+  gap: 4.5% 5.5%;
+}
+
+/* Room for the footprints in the middle. */
+.photos-corridor {
+  gap: 7.5% 17%;
+  padding-inline: 0;
+}
+
+.photos-mixed,
+.photos-mixed-reverse {
+  grid-template: repeat(40, minmax(0, 1fr)) / repeat(12, minmax(0, 1fr));
+  gap: 0 2.4%;
+}
+
+.photos-mixed .polaroid-1 {
+  grid-area: 1 / 1 / 22 / 8;
+}
+
+.photos-mixed .polaroid-2 {
+  grid-area: 3 / 8 / 20 / 13;
+}
+
+.photos-mixed .polaroid-3 {
+  grid-area: 25 / 1 / 41 / 6;
+}
+
+.photos-mixed .polaroid-4 {
+  grid-area: 23 / 6 / 41 / 13;
+}
+
+.photos-mixed-reverse .polaroid-1 {
+  grid-area: 3 / 1 / 20 / 6;
+}
+
+.photos-mixed-reverse .polaroid-2 {
+  grid-area: 1 / 6 / 22 / 13;
+}
+
+.photos-mixed-reverse .polaroid-3 {
+  grid-area: 23 / 1 / 41 / 8;
+}
+
+.photos-mixed-reverse .polaroid-4 {
+  grid-area: 25 / 8 / 41 / 13;
+}
+
+.photos-tickets {
+  grid-template: repeat(4, minmax(0, 1fr)) / minmax(0, 1fr);
+  gap: 2.6%;
+}
+
+.photos-duet,
+.photos-salon,
+.photos-ledger,
+.photos-frieze {
+  gap: 4.5% 5.5%;
+}
+
+.photos-duet {
+  grid-template:
+    "a b" minmax(0, 1fr)
+    "c b" minmax(0, 0.02fr)
+    "c d" minmax(0, 1fr)
+    / minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.photos-salon {
+  grid-template:
+    "a a b" minmax(0, 1fr)
+    "c d d" minmax(0, 1fr)
+    / minmax(0, 1fr) minmax(0, 0.06fr) minmax(0, 1fr);
+}
+
+.photos-ledger {
+  grid-template:
+    "a a" minmax(0, 1fr)
+    "b c" minmax(0, 1.9fr)
+    "d d" minmax(0, 1fr)
+    / minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.photos-frieze {
+  grid-template:
+    "a b" minmax(0, 1.9fr)
+    "c c" minmax(0, 1fr)
+    "d d" minmax(0, 1fr)
+    / minmax(0, 1fr) minmax(0, 1fr);
+}
+
+:is(.photos-duet, .photos-salon, .photos-ledger, .photos-frieze) .polaroid-1 {
+  grid-area: a;
+}
+
+:is(.photos-duet, .photos-salon, .photos-ledger, .photos-frieze) .polaroid-2 {
+  grid-area: b;
+}
+
+:is(.photos-duet, .photos-salon, .photos-ledger, .photos-frieze) .polaroid-3 {
+  grid-area: c;
+}
+
+:is(.photos-duet, .photos-salon, .photos-ledger, .photos-frieze) .polaroid-4 {
+  grid-area: d;
 }
 
 .polaroid {
-  --polaroid-rest: rotate(0deg);
-  --polaroid-hover: translateY(-5px) rotate(0deg) scale(1.01);
-  --polaroid-active: translateY(2px) rotate(0deg) scale(0.985);
+  --rest: 0deg;
+  --shift: 0px;
+  --tape-rotation: -3deg;
+  --tape: #dd8a80;
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -1674,50 +2166,56 @@ h2 {
   min-height: 0;
   height: 100%;
   margin: 0;
-  padding: 7px 7px 8px;
-  border-radius: 4px 5px 6px 5px;
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 86%), transparent 42%),
-    #fffdf8;
+  padding: 4.5% 4.5% 5%;
+  border-radius: 3px;
+  background: var(--card, linear-gradient(160deg, #fffefa, #f8f3ea));
   box-shadow:
-    0 16px 30px rgb(42 28 32 / 14%),
-    0 2px 5px rgb(42 28 32 / 8%),
-    0 1px 0 rgb(255 255 255 / 80%) inset;
-  transform: var(--polaroid-rest);
-  transform-origin: 50% 70%;
-  animation: polaroid-in 520ms var(--ease-out-quint) both;
-  animation-delay: calc(var(--slot-index, 0) * 58ms);
-  contain: layout paint style;
+    0 1px 1px rgb(42 28 32 / 16%),
+    0 5px 9px rgb(42 28 32 / 13%),
+    0 14px 24px rgb(42 28 32 / 12%);
+  transform: translateY(var(--shift)) rotate(var(--rest));
+  transform-origin: 50% 0;
+  animation: polaroid-in 620ms var(--ease-out-quint) both;
+  animation-delay: calc(var(--slot-index, 0) * 90ms);
   transition:
-    transform 230ms var(--ease-out),
-    box-shadow 230ms var(--ease-out);
+    transform 260ms var(--ease-out),
+    box-shadow 260ms var(--ease-out);
+}
+
+/* The photos land on the pages once the album has finished opening. */
+.story-shell[data-waiting="true"] .polaroid {
+  animation: none;
 }
 
 .polaroid::before {
   content: "";
   position: absolute;
   z-index: 2;
-  top: -8px;
+  top: -9px;
   left: 50%;
-  width: 44px;
-  height: 15px;
-  border-radius: 2px;
+  width: 36%;
+  height: 17px;
   background:
-    linear-gradient(90deg, rgb(255 255 255 / 52%), transparent 18% 82%, rgb(255 255 255 / 42%)),
-    repeating-linear-gradient(90deg, rgb(184 146 131 / 14%) 0 1px, transparent 1px 6px),
-    rgb(236 219 204 / 68%);
-  box-shadow: 0 2px 5px rgb(60 33 27 / 8%);
-  transform: translateX(-50%) rotate(var(--tape-rotation, -3deg));
+    repeating-linear-gradient(118deg, rgb(255 255 255 / 52%) 0 4px, transparent 4px 9px),
+    var(--tape);
+  clip-path: polygon(0 0, 100% 0, 98% 18%, 100% 36%, 98% 54%, 100% 72%, 98% 100%, 2% 100%, 0 82%, 2% 64%, 0 46%, 2% 28%);
+  opacity: 0.86;
+  transform: translateX(-50%) rotate(var(--tape-rotation));
   pointer-events: none;
 }
 
+/* Gloss that follows the tilt. */
 .polaroid::after {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(110deg, rgb(255 255 255 / 28%), transparent 34% 78%, rgb(98 63 53 / 5%));
+  background: linear-gradient(115deg, transparent 30%, rgb(255 255 255 / 46%) 48%, transparent 64%) 100% 0 / 260% 100%;
+  opacity: 0;
   pointer-events: none;
+  transition:
+    opacity 260ms var(--ease-out),
+    background-position 700ms var(--ease-out);
 }
 
 .polaroid-button {
@@ -1730,53 +2228,357 @@ h2 {
   -webkit-touch-callout: none;
 }
 
-.polaroid-button:hover,
-.polaroid-empty-card:hover {
-  transform: var(--polaroid-hover);
-  box-shadow:
-    0 22px 40px rgb(42 28 32 / 19%),
-    0 1px 0 rgb(255 255 255 / 90%) inset;
-}
-
 .polaroid-button:active,
 .polaroid-empty-card:active {
-  transform: var(--polaroid-active);
+  transform: translateY(var(--shift)) rotate(var(--rest)) scale(0.97);
+}
+
+.polaroid-button:focus-visible,
+.polaroid-empty-card:focus-visible {
+  z-index: 3;
+  outline: 3px solid rgb(154 47 87 / 70%);
+  outline-offset: 3px;
 }
 
 .polaroid-1 {
-  --tape-rotation: -5deg;
-  --polaroid-rest: rotate(-3.5deg);
-  --polaroid-hover: translateY(-6px) rotate(-1.2deg) scale(1.012);
-  --polaroid-active: translateY(2px) rotate(-0.6deg) scale(0.985);
-  grid-column: 1 / 7;
-  grid-row: 2 / 8;
+  --rest: -3deg;
+  --tape-rotation: -4deg;
 }
 
 .polaroid-2 {
-  --tape-rotation: 4deg;
-  --polaroid-rest: rotate(2.5deg) translateY(8px);
-  --polaroid-hover: translateY(1px) rotate(1deg) scale(1.012);
-  --polaroid-active: translateY(10px) rotate(0.5deg) scale(0.985);
-  grid-column: 7 / 13;
-  grid-row: 1 / 7;
+  --rest: 2.4deg;
+  --shift: 5px;
+  --tape: #d9ad54;
+  --tape-rotation: 3deg;
 }
 
 .polaroid-3 {
-  --tape-rotation: 3deg;
-  --polaroid-rest: rotate(2deg) translateY(-2px);
-  --polaroid-hover: translateY(-8px) rotate(0.8deg) scale(1.012);
-  --polaroid-active: translateY(0) rotate(0.4deg) scale(0.985);
-  grid-column: 1 / 6;
-  grid-row: 8 / 13;
+  --rest: 1.8deg;
+  --tape: #9a8ac0;
+  --tape-rotation: 4deg;
 }
 
 .polaroid-4 {
-  --tape-rotation: -4deg;
-  --polaroid-rest: rotate(-2.5deg) translateY(10px);
-  --polaroid-hover: translateY(3px) rotate(-0.8deg) scale(1.012);
-  --polaroid-active: translateY(12px) rotate(-0.4deg) scale(0.985);
-  grid-column: 6 / 13;
-  grid-row: 7 / 13;
+  --rest: -2.2deg;
+  --shift: 4px;
+  --tape: #93a368;
+  --tape-rotation: -2deg;
+}
+
+/* Old photos held by their corners. */
+.design-map .polaroid::before {
+  inset: -3px;
+  width: auto;
+  height: auto;
+  background:
+    linear-gradient(135deg, #6b4423 11px, transparent 11.6px) 0 0,
+    linear-gradient(225deg, #6b4423 11px, transparent 11.6px) 100% 0,
+    linear-gradient(315deg, #6b4423 11px, transparent 11.6px) 100% 100%,
+    linear-gradient(45deg, #6b4423 11px, transparent 11.6px) 0 100%;
+  background-repeat: no-repeat;
+  background-size: 50% 50%;
+  clip-path: none;
+  opacity: 0.92;
+  transform: none;
+}
+
+/* Train tickets, with their notches and the line to tear them. */
+.photos-tickets .polaroid {
+  --rest: -0.7deg;
+  --shift: 0px;
+  grid-template: minmax(0, 1fr) / 41% minmax(0, 1fr);
+  gap: 9%;
+  padding: 2.1% 3.5% 2.1% 2.1%;
+  border-radius: 6px;
+  background:
+    url("/pages/stamp.svg") 97% 50% / auto 78% no-repeat,
+    radial-gradient(circle at 45% 0, transparent 6px, var(--card) 6.6px) 0 0 / 100% 51% no-repeat,
+    radial-gradient(circle at 45% 100%, transparent 6px, var(--card) 6.6px) 0 100% / 100% 51% no-repeat;
+  transform-origin: 50% 50%;
+}
+
+.photos-tickets .polaroid:nth-child(even) {
+  --rest: 0.8deg;
+}
+
+.photos-tickets .polaroid::before {
+  top: 10px;
+  bottom: 10px;
+  left: 45%;
+  width: 0;
+  height: auto;
+  border-left: 2px dotted rgb(90 26 34 / 42%);
+  background: none;
+  clip-path: none;
+  opacity: 1;
+  transform: translateX(-50%);
+}
+
+.photos-tickets .polaroid-caption {
+  align-content: center;
+  gap: 3px;
+}
+
+.photos-tickets .polaroid-caption-note {
+  -webkit-line-clamp: 2;
+}
+
+.design-sky .polaroid {
+  box-shadow:
+    inset 0 0 0 1px rgb(246 214 144 / 52%),
+    0 6px 12px rgb(4 8 26 / 42%),
+    0 16px 26px rgb(4 8 26 / 34%);
+}
+
+.design-sky .polaroid::before {
+  --tape: #d9b45f;
+}
+
+/* Postage stamps. */
+.design-owl .polaroid {
+  padding: 7% 7% 6%;
+  border-radius: 0;
+  background:
+    linear-gradient(var(--card), var(--card)) 50% / calc(100% - 9px) calc(100% - 9px) no-repeat,
+    radial-gradient(circle, transparent 2.7px, var(--card) 3.1px) -4.5px -4.5px / 9px 9px round;
+  box-shadow: none;
+  filter: drop-shadow(0 3px 3px rgb(72 48 20 / 30%));
+}
+
+.design-owl .polaroid::before {
+  display: none;
+}
+
+.design-potion .polaroid::before {
+  --tape: #e58aa0;
+}
+
+.design-potion .polaroid:nth-child(even)::before {
+  --tape: #c9688a;
+}
+
+/* Brass pins. */
+.design-pitch .polaroid::before {
+  top: -5px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff6d2, #e3b045 46%, #93641a);
+  box-shadow: 0 3px 4px rgb(30 20 6 / 38%);
+  clip-path: none;
+  opacity: 1;
+  transform: translateX(-50%);
+}
+
+:is(.design-vault, .design-tea, .design-tales, .design-candy, .design-time, .design-snow, .design-waltz, .design-hat) .polaroid::before {
+  clip-path: none;
+  opacity: 1;
+  transform: translateX(-50%);
+}
+
+/* Plates of a safe, screwed to the wall. */
+.design-vault .polaroid {
+  padding: 5.5% 5.5% 5%;
+  border-radius: 7px;
+  box-shadow:
+    inset 0 0 0 1px #7a4d1d,
+    inset 0 0 0 4px #d9ab5e,
+    inset 0 0 0 5px #8a5a24,
+    0 5px 9px rgb(0 18 18 / 46%),
+    0 14px 22px rgb(0 18 18 / 30%);
+}
+
+.design-vault .polaroid::before {
+  top: -7px;
+  width: 44px;
+  height: 13px;
+  border-radius: 3px;
+  background:
+    radial-gradient(circle at 7px 50%, #6c431b 1.7px, transparent 2.2px),
+    radial-gradient(circle at 37px 50%, #6c431b 1.7px, transparent 2.2px),
+    linear-gradient(#ffe7a6, #c98d3c 60%, #a86c27);
+  box-shadow: 0 2px 3px rgb(0 18 18 / 40%);
+}
+
+/* Little cards of a tea house, tied with a bow. */
+.design-tea .polaroid {
+  padding: 6% 6% 5%;
+  border-radius: 12px;
+  box-shadow:
+    inset 0 0 0 2.5px var(--card),
+    inset 0 0 0 3.5px rgb(47 150 132 / 46%),
+    0 1px 1px rgb(22 78 66 / 18%),
+    0 6px 12px rgb(22 78 66 / 20%);
+}
+
+.design-tea .polaroid-image-wrap {
+  border-radius: 8px;
+}
+
+.design-tea .polaroid::before {
+  top: -12px;
+  width: 31px;
+  height: 27px;
+  background: url("/pages/bow.webp") center / contain no-repeat;
+}
+
+/* Library cards, with their bookmark. */
+.design-tales .polaroid {
+  border-radius: 3px 8px 8px 3px;
+  box-shadow:
+    inset 0 0 0 2px var(--card),
+    inset 0 0 0 3px rgb(140 47 58 / 34%),
+    inset 5px 0 5px -3px rgb(90 40 20 / 28%),
+    0 5px 10px rgb(20 6 2 / 50%),
+    0 14px 22px rgb(20 6 2 / 34%);
+}
+
+.design-tales .polaroid::before {
+  top: -5px;
+  right: 7%;
+  left: auto;
+  width: 11px;
+  height: 30px;
+  background: linear-gradient(90deg, #8f1c36, #d2415f 45%, #9c2340);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+  transform: none;
+}
+
+/* Boxes of sweets, with their icing. */
+.design-candy .polaroid {
+  --icing: #d6365f;
+
+  border-radius: 11px;
+  box-shadow:
+    0 3.5px 0 var(--icing),
+    0 9px 12px rgb(122 22 57 / 26%);
+}
+
+.design-candy .polaroid:nth-child(even) {
+  --icing: #2fa798;
+}
+
+.design-candy .polaroid-image-wrap {
+  border-radius: 7px;
+}
+
+.design-candy .polaroid::before {
+  top: -8px;
+  width: 58px;
+  height: 15px;
+  background: repeating-linear-gradient(118deg, var(--icing) 0 6px, #fff8f2 6px 12px);
+  clip-path: polygon(7% 0, 93% 0, 100% 100%, 88% 78%, 12% 78%, 0 100%);
+}
+
+/* Bronze corners. */
+.design-time .polaroid {
+  box-shadow:
+    inset 0 0 0 1px #8a5a33,
+    inset 0 0 0 2.5px #e2b36c,
+    0 6px 12px rgb(0 0 0 / 56%),
+    0 14px 24px rgb(0 0 0 / 36%);
+}
+
+.design-time .polaroid::before {
+  inset: -3px;
+  width: auto;
+  height: auto;
+  border: 3.8cqw solid transparent;
+  background: none;
+  border-image: url("/pages/corners.webp") 50%;
+  transform: none;
+}
+
+/* Hung with wooden pegs. */
+.design-snow .polaroid {
+  border-radius: 6px;
+  box-shadow:
+    inset 0 -3px 0 #d5e2f5,
+    0 5px 10px rgb(29 40 87 / 30%),
+    0 14px 24px rgb(29 40 87 / 22%);
+}
+
+.design-snow .polaroid::before {
+  top: -13px;
+  width: 10px;
+  height: 27px;
+  border-radius: 3px 3px 2px 2px;
+  background:
+    linear-gradient(#8b929c, #dfe4ea, #7b828c) 0 11px / 100% 3px no-repeat,
+    linear-gradient(90deg, #b97f4b, #edc391 32%, #8d5a30 47% 53%, #edc391 68%, #a56d3c);
+  box-shadow: 0 2px 3px rgb(29 40 87 / 38%);
+}
+
+/* Golden frames with a rose. */
+.design-waltz .polaroid {
+  padding: 5.5% 5.5% 5%;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 1px #8a5716,
+    inset 0 0 0 3px #f0c56b,
+    inset 0 0 0 3.8px #a56d22,
+    0 6px 12px rgb(31 4 16 / 52%),
+    0 14px 24px rgb(31 4 16 / 34%);
+}
+
+.design-waltz .polaroid::before {
+  top: -10px;
+  width: 31px;
+  height: 20px;
+  background: url("/pages/rose.webp") center / contain no-repeat;
+}
+
+/* Velvet cards under a star. */
+.design-hat .polaroid {
+  padding: 5.5% 5.5% 5%;
+  border-radius: 9px;
+  box-shadow:
+    0 6px 12px rgb(58 28 96 / 40%),
+    0 14px 24px rgb(58 28 96 / 24%);
+}
+
+.design-hat .polaroid:not(:focus-visible, .polaroid-empty-card) {
+  outline: 1px dashed rgb(240 189 85 / 80%);
+  outline-offset: -4px;
+}
+
+.design-hat .polaroid-image-wrap {
+  border-radius: 5px;
+}
+
+.design-hat .polaroid::before {
+  top: -12px;
+  width: 25px;
+  height: 25px;
+  background: linear-gradient(135deg, #fff3b4, #f3b63f 62%, #c98427);
+  clip-path: polygon(50% 0, 63% 32%, 98% 36%, 72% 59%, 80% 94%, 50% 76%, 20% 94%, 28% 59%, 2% 36%, 37% 32%);
+}
+
+/* Wide photos, with their text beside them. */
+.photos-ledger :is(.polaroid-1, .polaroid-4),
+.photos-frieze :is(.polaroid-3, .polaroid-4) {
+  --rest: -0.8deg;
+  --shift: 0px;
+  grid-template: minmax(0, 1fr) / 48% minmax(0, 1fr);
+  gap: 5%;
+  padding: 2.4%;
+  transform-origin: 50% 50%;
+}
+
+.photos-ledger .polaroid-4,
+.photos-frieze .polaroid-4 {
+  --rest: 0.8deg;
+}
+
+.photos-ledger :is(.polaroid-1, .polaroid-4) .polaroid-caption,
+.photos-frieze :is(.polaroid-3, .polaroid-4) .polaroid-caption {
+  align-content: center;
+  gap: 3px;
+}
+
+.photos-ledger :is(.polaroid-1, .polaroid-4) .polaroid-caption-note,
+.photos-frieze :is(.polaroid-3, .polaroid-4) .polaroid-caption-note {
+  -webkit-line-clamp: 2;
 }
 
 .polaroid-image-wrap {
@@ -1792,11 +2594,6 @@ h2 {
 
 .polaroid-image {
   object-fit: cover;
-  transition: transform 220ms var(--ease-out);
-}
-
-.polaroid-button:hover .polaroid-image {
-  transform: scale(1.045);
 }
 
 .polaroid-reactions {
@@ -1835,51 +2632,54 @@ h2 {
 
 .polaroid-caption strong {
   overflow: hidden;
-  color: #211b1d;
-  font-size: clamp(0.62rem, 2.2vw, 0.78rem);
-  line-height: 1.1;
+  color: var(--card-title, #211b1d);
+  font-size: clamp(0.66rem, 2.2vw, 0.82rem);
+  line-height: 1.15;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .polaroid-caption-meta {
   overflow: hidden;
-  color: #756a6d;
-  font-family: var(--font-geist-mono), monospace;
-  font-size: clamp(0.46rem, 1.7vw, 0.54rem);
+  color: var(--card-meta, #756a6d);
+  font-size: clamp(0.58rem, 1.8vw, 0.68rem);
   line-height: 1.2;
   text-overflow: ellipsis;
-  text-transform: uppercase;
   white-space: nowrap;
 }
 
 .polaroid-caption-note {
   display: -webkit-box;
   overflow: hidden;
-  color: #5f4847;
+  color: var(--card-note, #5f4847);
   font-family: var(--font-hand), cursive;
-  font-size: clamp(0.58rem, 1.9vw, 0.72rem);
+  font-size: clamp(0.78rem, 2.4vw, 0.98rem);
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.05;
   text-transform: none;
   white-space: normal;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
 }
 
-.polaroid-empty-card {
-  color: rgb(143 36 69 / 34%);
-  opacity: 0.62;
+/* A place waiting for its photo, drawn with the ink of the page. */
+.real-book-page .polaroid-empty-card {
+  border-radius: 3px;
+  color: rgb(var(--page-ink) / 62%);
+  background: rgb(255 253 248 / 16%);
+  box-shadow: 0 0 0 1.5px rgb(var(--page-ink) / 24%) inset;
+  filter: none;
+}
+
+.real-book-page .polaroid-empty-card::before {
+  display: none;
 }
 
 .polaroid-image-empty {
   display: grid;
   place-items: center;
-  border: 1px dashed rgb(143 36 69 / 18%);
-  background:
-    linear-gradient(135deg, transparent 48%, rgb(143 36 69 / 5%) 48% 50%, transparent 50%),
-    linear-gradient(45deg, transparent 48%, rgb(143 36 69 / 5%) 48% 50%, transparent 50%),
-    rgb(248 239 233 / 42%);
+  background: transparent;
+  box-shadow: none;
 }
 
 .polaroid-image-empty svg {
@@ -1894,7 +2694,8 @@ h2 {
   display: block;
   height: 9px;
   border-radius: 999px;
-  background: rgb(143 36 69 / 13%);
+  background: currentColor;
+  opacity: 0.2;
 }
 
 .polaroid-caption-empty span:first-child {
@@ -1905,12 +2706,21 @@ h2 {
   width: 46%;
 }
 
+.reaction-dialog {
+  outline: 0;
+}
+
 .reaction-picker-backdrop {
   position: fixed;
   z-index: 90;
   inset: 0;
   border: 0;
   background: transparent;
+  transition: background-color 200ms;
+}
+
+.reaction-dialog:has(.emoji-catalog) .reaction-picker-backdrop {
+  background: rgb(42 28 32 / 34%);
 }
 
 .reaction-picker-position {
@@ -1935,7 +2745,7 @@ h2 {
   padding: 8px;
   border: 1px solid rgb(86 44 57 / 12%);
   border-radius: 999px;
-  background: rgb(255 253 248 / 97%);
+  background: #fffdf8;
   box-shadow:
     0 16px 40px rgb(42 28 32 / 24%),
     0 1px 0 rgb(255 255 255 / 90%) inset;
@@ -1964,6 +2774,7 @@ h2 {
 
 .reaction-emoji {
   display: grid;
+  place-items: center;
   width: clamp(36px, 11vw, 43px);
   height: clamp(36px, 11vw, 43px);
   padding: 0;
@@ -1998,6 +2809,11 @@ h2 {
   opacity: 0.5;
 }
 
+.reaction-emoji-more {
+  background: rgb(143 36 69 / 8%);
+  color: #8f2445;
+}
+
 .reaction-owner-button {
   min-width: 118px;
   min-height: 42px;
@@ -2019,6 +2835,7 @@ h2 {
 }
 
 .reaction-picker-error {
+  justify-self: center;
   max-width: 260px;
   padding: 0 8px 3px;
   color: #9d233f;
@@ -2027,7 +2844,144 @@ h2 {
   text-align: center;
 }
 
+.emoji-catalog {
+  position: fixed;
+  z-index: 91;
+  right: 8px;
+  bottom: calc(8px + max(env(safe-area-inset-bottom), var(--keyboard, 0px)));
+  left: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 420px;
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid rgb(86 44 57 / 12%);
+  border-radius: 26px;
+  background: #fffdf8;
+  box-shadow:
+    0 18px 50px rgb(42 28 32 / 34%),
+    0 1px 0 rgb(255 255 255 / 90%) inset;
+}
+
+.emoji-catalog .reaction-picker-error {
+  max-width: none;
+  padding: 10px 16px 12px;
+  font-size: 0.8rem;
+}
+
+.emoji-catalog-body {
+  display: flex;
+  flex-direction: column;
+  height: min(430px, calc(100dvh - var(--keyboard, 0px) - 64px));
+}
+
+.emoji-catalog-search {
+  flex: none;
+  height: 46px;
+  margin: 12px 12px 6px;
+  padding: 0 18px;
+  border: 1px solid rgb(143 36 69 / 18%);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ink);
+  /* Under 16px an iPhone zooms the page in when it is touched. */
+  font-size: 1rem;
+}
+
+.emoji-catalog-search::placeholder {
+  color: var(--muted);
+}
+
+.emoji-catalog-search:focus-visible {
+  border-color: #8f2445;
+  outline: 2px solid rgb(143 36 69 / 22%);
+}
+
+.emoji-catalog-list {
+  flex: 1;
+  min-height: 0;
+  outline: 0;
+  scrollbar-width: thin;
+  transition: opacity 120ms;
+}
+
+.emoji-catalog[aria-busy="true"] .emoji-catalog-list {
+  opacity: 0.45;
+}
+
+.emoji-catalog-list [frimousse-list] {
+  padding: 0 10px 12px;
+}
+
+.emoji-catalog-list [frimousse-category-header] {
+  padding: 8px 6px 5px;
+  background: #fffdf8;
+  color: #6d3447;
+  font-size: 0.74rem;
+  font-weight: 750;
+}
+
+.emoji-catalog-list [frimousse-emoji] {
+  width: calc(100% / var(--frimousse-list-columns));
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  cursor: pointer;
+  font-size: clamp(1.4rem, 7vw, 1.7rem);
+  line-height: 1;
+  transition: transform 120ms var(--ease-out);
+}
+
+.emoji-catalog-list [frimousse-emoji][data-active] {
+  background: rgb(143 36 69 / 10%);
+}
+
+.emoji-catalog-list [frimousse-emoji]:active {
+  transform: scale(0.86);
+}
+
+.emoji-catalog-note {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 24px 40px;
+  color: #6d3447;
+  font-family: var(--font-hand), cursive;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.1;
+  text-align: center;
+}
+
+@media (hover: hover) and (min-width: 641px) {
+  .emoji-catalog {
+    top: 50%;
+    bottom: auto;
+    translate: 0 -50%;
+  }
+}
+
+.reaction-burst {
+  position: fixed;
+  z-index: 92;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.reaction-burst span {
+  position: absolute;
+  font-size: 2rem;
+  line-height: 1;
+  translate: -50% -50%;
+}
+
 .photo-lightbox {
+  outline: 0;
   position: fixed;
   z-index: 80;
   inset: 0;
@@ -2049,33 +3003,55 @@ h2 {
   position: relative;
   z-index: 1;
   display: grid;
+  /* On a short screen the card scrolls instead of the photo covering its text. */
+  grid-auto-rows: max-content;
   gap: 12px;
-  width: min(100%, 860px);
+  /* The frame hugs the photo. Keep in sync with getCardWidth() in photo-viewer.tsx. */
+  width: min(100%, 760px, calc(clamp(160px, 100dvh - 220px, 66dvh) * var(--photo-ratio) + 24px));
   max-height: calc(100dvh - 36px);
   margin: 0;
-  padding: 10px 10px 18px;
-  overflow: auto;
+  padding: 12px 12px 20px;
+  overflow: hidden auto;
   overscroll-behavior: contain;
-  border-radius: 10px;
-  background: #fffdf8;
-  box-shadow: 0 28px 90px rgb(0 0 0 / 38%);
-  transform-origin: 50% 72%;
+  border-radius: 5px;
+  background: linear-gradient(160deg, #fffefa, #f8f3ea);
+  box-shadow: 0 28px 90px rgb(0 0 0 / 42%);
 }
 
 .lightbox-close {
-  position: absolute;
+  position: fixed;
   z-index: 2;
-  top: 18px;
-  right: 18px;
+  top: max(16px, env(safe-area-inset-top));
+  right: 16px;
+}
+
+.lightbox-step {
+  position: fixed;
+  z-index: 2;
+  top: calc(50% - 24px);
+}
+
+.lightbox-step-previous {
+  left: 24px;
+}
+
+.lightbox-step-next {
+  right: 24px;
 }
 
 .lightbox-image-wrap {
   position: relative;
   width: 100%;
-  height: min(68dvh, 680px);
+  aspect-ratio: var(--photo-ratio);
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: 2px;
   background: var(--surface-soft);
+  cursor: grab;
+  touch-action: pinch-zoom;
+}
+
+.lightbox-image-wrap:active {
+  cursor: grabbing;
 }
 
 .lightbox-image {
@@ -2094,9 +3070,7 @@ h2 {
 
 .lightbox-photo-card figcaption span {
   color: var(--muted);
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 0.76rem;
-  text-transform: uppercase;
+  font-size: 0.88rem;
 }
 
 .lightbox-photo-card figcaption p {
@@ -2106,6 +3080,55 @@ h2 {
   font-size: clamp(1.18rem, 4.8vw, 1.62rem);
   font-weight: 700;
   line-height: 1.08;
+}
+
+.lightbox-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.lightbox-photo-card .lightbox-reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px 6px 8px;
+  border-radius: 999px;
+  background: rgb(143 36 69 / 7%);
+  color: #6d3447;
+  font-size: 1.15rem;
+  line-height: 1;
+  animation: reaction-in 420ms var(--ease-out);
+}
+
+.lightbox-reaction small {
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.lightbox-react {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 11px;
+  border: 1px solid rgb(143 36 69 / 18%);
+  border-radius: 999px;
+  background: #fffdf8;
+  color: #8f2445;
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 750;
+  transition: transform 100ms var(--ease-out);
+}
+
+.lightbox-react:active {
+  transform: scale(0.96);
 }
 
 .memory-page {
@@ -2176,8 +3199,9 @@ h2 {
   bottom: max(14px, env(safe-area-inset-bottom));
   left: 18px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr auto 1fr;
   gap: 10px;
+  align-items: center;
   width: min(calc(100% - 36px), 520px);
   margin: 0 auto;
   padding: 6px;
@@ -2186,6 +3210,23 @@ h2 {
   background: rgb(247 242 237 / 72%);
   box-shadow: 0 18px 46px rgb(42 28 32 / 12%);
   backdrop-filter: blur(18px);
+}
+
+.album-nav-count {
+  min-width: 78px;
+  color: var(--accent-strong);
+  font-family: var(--font-hand), cursive;
+  font-size: 1.42rem;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.album-nav-count small {
+  color: var(--muted);
+  font-size: 1.08rem;
+  font-weight: 600;
 }
 
 .empty-album {
@@ -2212,8 +3253,17 @@ h2 {
   gap: 18px;
 }
 
+.memory-form-panel h1,
+.confirm-panel h1 {
+  color: var(--accent-strong);
+  font-family: var(--font-hand), cursive;
+  font-size: clamp(2.9rem, 14vw, 4.6rem);
+  font-weight: 700;
+}
+
 .upload-dropzone {
   display: grid;
+  place-content: center;
   place-items: center;
   gap: 10px;
   min-height: 156px;
@@ -2237,19 +3287,30 @@ h2 {
 .preview-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  gap: 14px;
 }
 
 .preview-tile {
   position: relative;
-  aspect-ratio: 1;
+  aspect-ratio: 0.82;
   overflow: hidden;
-  border-radius: 18px;
+  border: 6px solid #fffdf8;
+  border-bottom-width: 22px;
+  border-radius: 3px;
   background: var(--surface-soft);
+  box-shadow:
+    0 1px 1px rgb(42 28 32 / 16%),
+    0 8px 16px rgb(42 28 32 / 16%);
+  transform: rotate(-2deg);
+}
+
+.preview-tile:nth-child(even) {
+  transform: rotate(1.6deg);
 }
 
 .preview-image {
   object-fit: cover;
+  animation: polaroid-develop 1.8s var(--ease-out) both;
 }
 
 .field-grid {
@@ -2314,20 +3375,490 @@ h2 {
   }
 }
 
-@keyframes polaroid-in {
+@keyframes cover-hint-in {
   from {
     opacity: 0;
-    transform: translateY(18px) rotate(0deg) scale(0.955);
+    transform: translateY(8px);
+  }
+}
+
+@keyframes cover-hint-caught {
+  0%,
+  100% {
+    opacity: 0;
   }
 
-  72% {
+  0% {
+    transform: scale(0.8);
+  }
+
+  10%,
+  88% {
     opacity: 1;
-    transform: var(--polaroid-hover);
+    transform: none;
+  }
+}
+
+@keyframes polaroid-develop {
+  from {
+    filter: brightness(0.2) sepia(0.7) saturate(0.4);
+  }
+}
+
+@keyframes flowers-sway {
+  from {
+    rotate: -2.5deg;
+  }
+
+  to {
+    rotate: 2.5deg;
+  }
+}
+
+@keyframes steam {
+  from {
+    opacity: 0;
+    transform: translateY(24%) scale(0.6);
+  }
+
+  28% {
+    opacity: 0.85;
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(34%, -230%) scale(1.6);
+  }
+}
+
+@keyframes star-twinkle {
+  from {
+    opacity: 0.25;
+    transform: scale(0.6);
   }
 
   to {
     opacity: 1;
-    transform: var(--polaroid-rest);
+    transform: scale(1.12);
+  }
+}
+
+@keyframes comet {
+  0%,
+  78% {
+    opacity: 0;
+    transform: rotate(-28deg) translateX(0);
+  }
+
+  82% {
+    opacity: 1;
+  }
+
+  96%,
+  100% {
+    opacity: 0;
+    transform: rotate(-28deg) translateX(-420%);
+  }
+}
+
+@keyframes owl-tilt {
+  0%,
+  38%,
+  70%,
+  100% {
+    transform: none;
+  }
+
+  46%,
+  62% {
+    transform: rotate(13deg);
+  }
+}
+
+@keyframes owl-blink {
+  0%,
+  93%,
+  100% {
+    transform: scaleY(0);
+  }
+
+  96% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes potion-heart {
+  from {
+    opacity: 0;
+    transform: translate(26px, 29px) scale(0.3);
+  }
+
+  22% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: translate(calc(26px + var(--sway)), 0) scale(1.35);
+  }
+}
+
+@keyframes snitch-dash {
+  0% {
+    transform: translate(-120%, 640%) rotate(-14deg);
+  }
+
+  16% {
+    transform: translate(30%, 30%) rotate(8deg);
+  }
+
+  26% {
+    transform: translate(120%, 58%) rotate(-6deg);
+  }
+
+  38% {
+    transform: translate(250%, 16%) rotate(6deg);
+  }
+
+  50% {
+    transform: translate(300%, 480%) rotate(16deg);
+  }
+
+  64% {
+    transform: translate(40%, 505%) rotate(-10deg);
+  }
+
+  78% {
+    transform: translate(270%, 1010%) rotate(8deg);
+  }
+
+  90%,
+  100% {
+    transform: translate(700%, 860%) rotate(-14deg);
+  }
+}
+
+@keyframes prop-column {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes prop-row {
+  to {
+    translate: 0 -100%;
+  }
+}
+
+@keyframes key-flight {
+  0% {
+    transform: translate(-14cqw, 17cqw) rotate(-14deg);
+  }
+
+  10% {
+    transform: translate(7cqw, 5cqw) rotate(8deg);
+  }
+
+  20% {
+    transform: translate(29cqw, 14cqw) rotate(-10deg);
+  }
+
+  30% {
+    transform: translate(50cqw, 4cqw) rotate(8deg);
+  }
+
+  38% {
+    transform: translate(67cqw, 11cqw) rotate(14deg);
+  }
+
+  46% {
+    transform: translate(90cqw, 26cqw) rotate(18deg);
+  }
+
+  53% {
+    transform: translate(94cqw, 74cqw) rotate(8deg);
+  }
+
+  60% {
+    transform: translate(91cqw, 122cqw) rotate(-10deg);
+  }
+
+  70% {
+    transform: translate(68cqw, 128cqw) rotate(-14deg);
+  }
+
+  80% {
+    transform: translate(42cqw, 125cqw) rotate(10deg);
+  }
+
+  90% {
+    transform: translate(15cqw, 129cqw) rotate(-12deg);
+  }
+
+  100% {
+    transform: translate(-14cqw, 118cqw) rotate(12deg);
+  }
+}
+
+@keyframes key-wing {
+  from {
+    transform: scaleX(var(--side)) rotate(-24deg);
+  }
+
+  to {
+    transform: scaleX(var(--side)) rotate(30deg) scaleY(0.6);
+  }
+}
+
+/* A page is 139cqw tall. */
+@keyframes page-fall {
+  0% {
+    opacity: 0;
+    translate: 0 -6cqw;
+  }
+
+  6%,
+  92% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    translate: 0 140cqw;
+  }
+}
+
+@keyframes page-sway {
+  from {
+    transform: translateX(-3cqw) rotate(-40deg);
+  }
+
+  to {
+    transform: translateX(3cqw) rotate(40deg);
+  }
+}
+
+@keyframes lively-book {
+  0%,
+  56%,
+  100% {
+    transform: none;
+  }
+
+  66%,
+  82% {
+    transform: translateY(-34%);
+  }
+
+  71%,
+  77% {
+    transform: translateY(-34%) rotate(7deg);
+  }
+
+  74% {
+    transform: translateY(-34%) rotate(-7deg);
+  }
+}
+
+@keyframes gear-turn {
+  from {
+    transform: rotate(var(--turn));
+  }
+
+  to {
+    transform: rotate(var(--full));
+  }
+}
+
+@keyframes light-pulse {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes frog-walk {
+  0%,
+  100% {
+    transform: none;
+  }
+
+  45% {
+    transform: translateX(46cqw);
+  }
+
+  50% {
+    transform: translateX(46cqw) scaleX(-1);
+  }
+
+  95% {
+    transform: scaleX(-1);
+  }
+}
+
+@keyframes frog-hop {
+  0%,
+  100% {
+    transform: scale(1.1, 0.86);
+    animation-timing-function: ease-out;
+  }
+
+  50% {
+    transform: translateY(-62%) scale(0.96, 1.06);
+    animation-timing-function: ease-in;
+  }
+}
+
+@keyframes dancers-glide {
+  to {
+    transform: translateX(59cqw);
+  }
+}
+
+@keyframes dancers-turn {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+
+  20% {
+    transform: translateY(-3%) rotate(5deg);
+  }
+
+  36% {
+    transform: rotate(-3deg);
+  }
+
+  50% {
+    transform: scaleX(-1) rotate(-4deg);
+  }
+
+  70% {
+    transform: scaleX(-1) translateY(-3%) rotate(5deg);
+  }
+
+  86% {
+    transform: scaleX(-1) rotate(-3deg);
+  }
+}
+
+@keyframes cat-tail {
+  from {
+    transform: rotate(-9deg);
+  }
+
+  to {
+    transform: rotate(13deg);
+  }
+}
+
+@keyframes cat-blink {
+  0%,
+  93%,
+  98%,
+  100% {
+    opacity: 0;
+  }
+
+  94%,
+  97% {
+    opacity: 1;
+  }
+}
+
+@keyframes bubble-rise {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+
+  18% {
+    opacity: 1;
+  }
+
+  86% {
+    opacity: 1;
+    transform: translate(40%, -300%) scale(1.1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(40%, -340%) scale(1.7);
+  }
+}
+
+@keyframes candle-float {
+  to {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes candle-flicker {
+  40% {
+    transform: translateX(-50%) rotate(3deg) scale(0.92, 1.06);
+  }
+
+  to {
+    transform: translateX(-50%) rotate(-3deg) scale(1.04, 0.92);
+  }
+}
+
+@keyframes footprint {
+  0% {
+    opacity: 0;
+  }
+
+  2.5%,
+  26% {
+    opacity: 0.8;
+  }
+
+  38%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes walker-name {
+  0% {
+    opacity: 0;
+  }
+
+  1.6%,
+  16.5% {
+    opacity: 1;
+  }
+
+  18.5%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes polaroid-in {
+  from {
+    opacity: 0;
+    transform: translateY(-34px) rotate(calc(var(--rest) * -2.4)) scale(1.16);
+  }
+
+  55% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(var(--shift)) rotate(var(--rest));
+  }
+}
+
+@keyframes reaction-in {
+  from {
+    opacity: 0;
+    transform: scale(0.4) rotate(-14deg);
+  }
+
+  60% {
+    opacity: 1;
+    transform: scale(1.12) rotate(4deg);
   }
 }
 
@@ -2355,8 +3886,8 @@ h2 {
     padding-inline: 42px;
   }
 
-  .story-closed-book {
-    width: min(100%, 440px);
+  .cover-intro {
+    --cover-width: 440px;
   }
 
   .cover-board {
@@ -2446,9 +3977,22 @@ h2 {
   }
 }
 
+/* Same width at which page-flip shows a single page. */
+@media (max-width: 497px) {
+  .page-flip-book:not(.stf__parent) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page-flip-book:not(.stf__parent) .real-book-page[data-active="true"] + .real-book-page {
+    display: none;
+  }
+}
+
 @media (max-width: 640px) {
   .album-shell.story-shell {
-    padding-bottom: max(90px, env(safe-area-inset-bottom));
+    padding-right: 13px;
+    padding-bottom: calc(82px + env(safe-area-inset-bottom));
+    padding-left: 13px;
   }
 
   .story-shell {
@@ -2456,11 +4000,7 @@ h2 {
   }
 
   .story-header {
-    grid-template-columns: 40px minmax(0, 1fr) auto;
-  }
-
-  .story-header h1 {
-    font-size: clamp(2rem, 13vw, 3.05rem);
+    grid-template-columns: auto minmax(0, 1fr) auto;
   }
 
   .story-header .icon-button {
@@ -2473,103 +4013,20 @@ h2 {
     gap: 6px;
   }
 
+  .book-stage {
+    padding-bottom: 0;
+  }
+
   .real-book {
-    padding: 7px;
+    padding: 6px;
   }
 
-  .real-book-page {
-    min-height: min(492px, calc(100dvh - 342px));
-  }
-
-  .book-board {
-    width: calc(50% + 10px);
-  }
-
-  .real-book-gutter {
-    top: 7px;
-    bottom: 7px;
-    width: 18px;
-  }
-
-  .turning-sheet {
-    top: 7px;
-    bottom: 7px;
-    width: calc(50% - 7px);
-  }
-
-  .polaroid-grid {
-    gap: 0;
-  }
-
-  .page-inner {
-    padding: 12px 10px 14px;
-  }
-
-  .page-inner::before {
-    top: 10px;
-    left: 9px;
-    width: 30px;
-    height: 7px;
-  }
-
-  .page-header {
-    margin-bottom: 6px;
-    font-size: 0.54rem;
-  }
-
-  .page-hand-note {
-    margin-bottom: 0;
-    font-size: 1rem;
-  }
-
-  .polaroid {
-    gap: 5px;
-    padding: 6px 6px 10px;
-  }
-
-  .polaroid::before {
-    top: -6px;
-    width: 38px;
-    height: 12px;
-  }
-
-  .polaroid-caption {
-    min-height: 34px;
-  }
-
-  .polaroid-caption strong {
-    font-size: 0.58rem;
-  }
-
-  .polaroid-caption-meta {
-    font-size: 0.48rem;
-  }
-
-  .polaroid-caption-note {
-    font-size: 0.58rem;
-  }
-
-  .polaroid-caption-empty span {
-    height: 7px;
-  }
-
-  .scrapbook-washi {
-    width: 46px;
-    height: 12px;
-  }
-
-  .scrapbook-doodle-stars,
-  .scrapbook-doodle-heart {
-    opacity: 0.16;
+  .lightbox-step {
+    display: none;
   }
 
   .cover-intro {
     gap: 18px;
-  }
-
-  .story-closed-book {
-    width: min(100%, 336px);
-    padding: 0;
   }
 
   .cover-board {
@@ -2630,9 +4087,19 @@ h2 {
     backdrop-filter: none;
   }
 
+  .album-nav {
+    gap: 5px;
+  }
+
   .album-nav .secondary-button {
+    gap: 6px;
     min-height: 48px;
-    padding: 0 12px;
+    padding: 0 8px;
+    font-size: clamp(0.88rem, 4vw, 1rem);
+  }
+
+  .album-nav-count {
+    min-width: 62px;
   }
 
   .lightbox-backdrop {
@@ -2645,29 +4112,28 @@ h2 {
     gap: 6px;
   }
 
-  .story-header h1 {
-    font-size: clamp(2rem, 7vw, 3rem);
-  }
-
   .book-stage {
     padding-bottom: 86px;
-  }
-
-  .page-inner {
-    padding: 17px;
-  }
-
-  .polaroid {
-    gap: 7px;
-    padding: 8px 8px 14px;
-  }
-
-  .polaroid-caption {
-    min-height: 40px;
   }
 }
 
 @media (hover: hover) and (pointer: fine) {
+  .polaroid-button:hover,
+  .polaroid-empty-card:hover {
+    z-index: 3;
+    box-shadow:
+      0 2px 3px rgb(42 28 32 / 14%),
+      0 12px 18px rgb(42 28 32 / 16%),
+      0 28px 44px rgb(42 28 32 / 20%);
+    transform: translateY(calc(var(--shift) - 7px)) perspective(640px) rotateX(var(--tilt-x, 0deg))
+      rotateY(var(--tilt-y, 0deg)) rotate(calc(var(--rest) * 0.35)) scale(1.045);
+  }
+
+  .polaroid-button:hover::after {
+    background-position: 0 0;
+    opacity: 1;
+  }
+
   .primary-button:hover {
     background: var(--accent-strong);
   }
@@ -2680,31 +4146,7 @@ h2 {
 
 @media (hover: none), (pointer: coarse) {
   .polaroid {
-    animation-duration: 380ms;
-    animation-delay: calc(var(--slot-index, 0) * 36ms);
-  }
-
-  .polaroid-button:hover,
-  .polaroid-empty-card:hover {
-    transform: var(--polaroid-rest);
-    box-shadow:
-      0 16px 30px rgb(42 28 32 / 14%),
-      0 2px 5px rgb(42 28 32 / 8%),
-      0 1px 0 rgb(255 255 255 / 80%) inset;
-  }
-
-  .polaroid-button:hover .polaroid-image {
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+    animation-duration: 480ms;
+    animation-delay: calc(var(--slot-index, 0) * 60ms);
   }
 }

@@ -55,3 +55,22 @@ export function buildAlbumSpreads(memories: AlbumMemory[]): AlbumSpread[] {
     rightPage: pages[index * 2 + 1] ?? null,
   }));
 }
+
+export function formatPolaroidMeta(memoryDate: string | null, location: string): string {
+  const pieces = [];
+
+  if (memoryDate) {
+    pieces.push(
+      new Intl.DateTimeFormat("es", {
+        day: "numeric",
+        month: "short",
+      }).format(new Date(`${memoryDate}T00:00:00`)),
+    );
+  }
+
+  if (location) {
+    pieces.push(location);
+  }
+
+  return pieces.join(" - ");
+}
