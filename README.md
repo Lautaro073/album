@@ -33,7 +33,8 @@ El album que se ve cerrado, abriendose y debajo de las hojas es un modelo de Ble
 - `blender/album.py` lo modela y genera `album.glbz` (un .glb comprimido) junto a `src/features/album/album-scene.ts`, que lo dibuja con three.js.
 - `blender/sprites.py` saca del modelo el ramito y la snitch que decoran las hojas (`public/flowers.webp` y `public/snitch.webp`).
 - `blender/props.py` modela los ocho objetos que se mueven arriba de las hojas (`public/props`). Cada uno es una plancha de 36 cuadros que se anima con CSS.
-- Sin WebGL se ve la tapa plana.
+- Sin WebGL, el libro usa perspectiva y giro en CSS. La textura `public/album-cover.webp` es una proyección frontal de `album.glbz` sin la foto ni los meses, que se agregan en pantalla.
+- En la portada móvil, «Instalar app» abre la instalación si Chrome la ofrece o muestra los pasos manuales. El registro del service worker es independiente del permiso para notificaciones.
 - Las animaciones se ven siempre, tambien con movimiento reducido en el sistema: es una decision, no un olvido.
 
 ```bash

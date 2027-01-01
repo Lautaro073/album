@@ -53,13 +53,13 @@ describe("AlbumExperience", () => {
       const { container } = render(<AlbumExperience memories={[]} coverPolaroid={null} />);
       const button = screen.getByRole("button", { name: /abrir album/i });
       expect(button).toBeDisabled();
-      expect(container.querySelector(".cover-board")).toBeNull();
+      expect(container.querySelector(".light-book")).toBeNull();
       fireEvent.click(button);
       expect(screen.queryByLabelText("Album abierto")).not.toBeInTheDocument();
 
       await waitFor(() => expect(button).toBeEnabled());
       expect(screen.getByRole("main")).toHaveAttribute("data-scene", "ready");
-      expect(container.querySelector(".cover-board")).toBeNull();
+      expect(container.querySelector(".light-book")).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -204,7 +204,7 @@ describe("AlbumExperience", () => {
     expect(within(screen.getByRole("dialog", { name: "Recuerdo 1" })).getByText(description)).toBeInTheDocument();
   });
 
-  it("renders a usable flat cover with the provided photo when WebGL is unavailable", () => {
+  it("uses the lightweight book with the provided photo when WebGL is unavailable", () => {
     const memory = makeMemory(1);
 
     render(
@@ -222,7 +222,10 @@ describe("AlbumExperience", () => {
       />,
     );
 
-    expect(screen.getByRole("img", { name: "Foto 1" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Foto 1" }).closest(".light-book")).toBeInTheDocument();
+    expect(screen.getByText(/arrastrá para girarlo/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Atrapar la snitch" }));
+    expect(screen.getByText("¡Atrapaste la snitch!")).toBeInTheDocument();
     expect(screen.queryByLabelText("Album abierto")).not.toBeInTheDocument();
   });
 });

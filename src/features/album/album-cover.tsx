@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -11,7 +12,7 @@ import {
 } from "react";
 import { preload } from "react-dom";
 import { motion } from "motion/react";
-import { Plus } from "@phosphor-icons/react";
+import { InstallButton } from "./install-button";
 import { fetchAlbumModel } from "@/features/album/album-model";
 import type { AlbumScene } from "@/features/album/album-scene";
 import { getCloudinaryCrop } from "@/features/album/cloudinary-crop";
@@ -36,7 +37,7 @@ const DRAG_THRESHOLD = 8;
 
 /**
  * The physical album. The 3D scene draws it closed, opening and, once open, under the pages.
- * The button frames the model even while loading. Only render its flat artwork if 3D fails.
+ * The button frames the model while loading, and hosts a CSS 3D book without WebGL.
  */
 export function AlbumCover({
   coverPolaroid,
@@ -64,6 +65,11 @@ export function AlbumCover({
     phaseRef.current = phase;
   }, [phase]);
 
+  const retryScene = useCallback(() => {
+    onSceneStatus("loading");
+    setRecoveries((count) => count + 1);
+  }, [onSceneStatus]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
 
@@ -73,6 +79,7 @@ export function AlbumCover({
     }
 
     let cancelled = false;
+    let rendering = false;
     let ownScene: AlbumScene | null = null;
     const resizeObserver = new ResizeObserver(() => sceneRef.current?.refresh());
 
@@ -87,13 +94,14 @@ export function AlbumCover({
       }
     }
 
-    const rebuildScene = () => setRecoveries((count) => count + 1);
-
     // The model and the code that draws it download at the same time.
     Promise.all([import("@/features/album/album-scene"), fetchAlbumModel()])
-      .then(([{ createAlbumScene }, model]) =>
-        createAlbumScene({
+      .then(async ([{ createAlbumScene }, model]) => {
+        if (cancelled) return;
+        rendering = true;
+        const scene = await createAlbumScene({
           canvas,
+          recovering: recoveries > 0,
           model,
           photoUrl,
           names: albumOwners,
@@ -102,26 +110,28 @@ export function AlbumCover({
           getPagesFrame: () => getPagesFrame(bookRef.current),
           onPagesReady: () => onPhaseChange("open"),
           onClosed: () => onPhaseChange("closed"),
-        }),
-      )
-      .then((scene) => {
+        });
         if (cancelled) {
           scene.dispose();
           return;
         }
 
         ownScene = scene;
+        canvas.addEventListener("webglcontextlost", loseScene);
+        canvas.addEventListener("webglcontextrestored", retryScene);
         scene.show(phaseRef.current !== "closed");
         sceneRef.current = scene;
         resizeObserver.observe(canvas);
-        canvas.addEventListener("webglcontextlost", loseScene);
-        canvas.addEventListener("webglcontextrestored", rebuildScene);
         onSceneStatus("ready");
       })
       .catch((error: unknown) => {
         if (!cancelled) {
           console.warn("No pudimos cargar el album 3D.", error);
-          onSceneStatus("fallback");
+          if (rendering && recoveries === 0) {
+            retryScene();
+          } else {
+            onSceneStatus("fallback");
+          }
         }
       });
 
@@ -129,11 +139,11 @@ export function AlbumCover({
       cancelled = true;
       resizeObserver.disconnect();
       canvas.removeEventListener("webglcontextlost", loseScene);
-      canvas.removeEventListener("webglcontextrestored", rebuildScene);
+      canvas.removeEventListener("webglcontextrestored", retryScene);
       ownScene?.dispose();
       sceneRef.current = null;
     };
-  }, [bookRef, onPhaseChange, onSceneStatus, photoUrl, recoveries, relationshipMonths, sceneRef]);
+  }, [bookRef, onPhaseChange, onSceneStatus, photoUrl, recoveries, relationshipMonths, retryScene, sceneRef]);
 
   function openAlbum(event: ReactMouseEvent) {
     // The click that ends a drag. The keyboard also clicks, but with detail 0.
@@ -162,7 +172,7 @@ export function AlbumCover({
     const deltaX = event.clientX - drag.x;
     const deltaY = event.clientY - drag.y;
 
-    if (!drag.active || !sceneRef.current || (!drag.moved && Math.hypot(deltaX, deltaY) < DRAG_THRESHOLD)) {
+    if (!drag.active || (!drag.moved && Math.hypot(deltaX, deltaY) < DRAG_THRESHOLD)) {
       return;
     }
 
@@ -170,13 +180,21 @@ export function AlbumCover({
       event.currentTarget.setPointerCapture(event.pointerId);
     }
 
-    dragRef.current = { active: true, moved: true, x: event.clientX, y: event.clientY };
-    sceneRef.current.drag(deltaX, deltaY);
+    drag.moved = true;
+    if (sceneRef.current) {
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      sceneRef.current.drag(deltaX, deltaY);
+    } else {
+      const yaw = Math.max(-62, Math.min(62, -21 + deltaX * 0.45));
+      event.currentTarget.style.setProperty("--book-yaw", yaw + "deg");
+    }
   }
 
   function endDrag() {
     if (dragRef.current.active && dragRef.current.moved) {
       sceneRef.current?.release();
+      coverRef.current?.style.removeProperty("--book-yaw");
     }
 
     dragRef.current.active = false;
@@ -202,13 +220,17 @@ export function AlbumCover({
 
   return (
     <>
-      <canvas className="album-canvas" ref={canvasRef} aria-hidden />
+      <canvas key={recoveries} className="album-canvas" ref={canvasRef} aria-hidden />
       {phase === "open" ? null : (
         <div
           className="album-shell cover-intro-shell"
           onPointerDownCapture={tryToCatchSnitch}
           onPointerMove={followMouse}
         >
+          {phase === "closed" ? <InstallButton /> : null}
+          {sceneStatus === "fallback" ? (
+            <button className="retry-scene" type="button" onClick={retryScene}>Reintentar 3D</button>
+          ) : null}
           <section className="cover-intro" aria-label="Nuestra historia">
             {sceneStatus === "loading" ? (
               <p className="cover-loading" role="status">
@@ -226,16 +248,23 @@ export function AlbumCover({
               onPointerUp={endDrag}
               onPointerCancel={endDrag}
               initial={false}
-              animate={{ rotateZ: sceneStatus === "fallback" ? -0.7 : 0 }}
               whileHover={{ y: -6, scale: 1.012 }}
               whileTap={{ y: 1, scale: 0.982 }}
               transition={{ type: "spring", stiffness: 120, damping: 18, mass: 0.9 }}
               aria-label="Abrir album"
             >
               {sceneStatus === "fallback" ? (
-                <FlatCover coverPolaroid={coverPolaroid} relationshipMonths={relationshipMonths} />
+                <LightweightCover coverPolaroid={coverPolaroid} relationshipMonths={relationshipMonths} />
               ) : null}
             </motion.button>
+            {sceneStatus === "fallback" ? (
+              <button
+                type="button"
+                className="light-snitch"
+                aria-label="Atrapar la snitch"
+                onClick={() => setCaughtSnitch(true)}
+              />
+            ) : null}
           </section>
           {sceneStatus === "loading" ? null : caughtSnitch ? (
             <p className="cover-hint cover-hint-caught" role="status" onAnimationEnd={() => setCaughtSnitch(false)}>
@@ -245,7 +274,7 @@ export function AlbumCover({
           ) : (
             <p className="cover-hint" key={phase === "closing" ? "closing" : "closed"}>
               <strong>{phase === "closing" ? "Travesura realizada" : "«Alohomora»"}</strong>
-              {sceneStatus === "ready" ? "Tocá para abrir, arrastrá para girarlo" : "Tocá para abrir"}
+              Tocá para abrir, arrastrá para girarlo
             </p>
           )}
         </div>
@@ -254,64 +283,32 @@ export function AlbumCover({
   );
 }
 
-function FlatCover({
+/** The front texture is an orthographic render of album.glbz, without the photo or month labels. */
+function LightweightCover({
   coverPolaroid,
   relationshipMonths,
 }: Pick<AlbumCoverProps, "coverPolaroid" | "relationshipMonths">) {
   return (
-    <>
-      <span className="cover-page-stack" aria-hidden />
-      <span className="cover-page-stack-top" aria-hidden />
-      <span className="cover-page-stack-bottom" aria-hidden />
-      <span className="cover-ribbon" aria-hidden />
-      <span className="cover-book-shadow" aria-hidden />
-      <span className="cover-board">
-        <span className="cover-corner cover-corner-tl" aria-hidden />
-        <span className="cover-corner cover-corner-tr" aria-hidden />
-        <span className="cover-corner cover-corner-bl" aria-hidden />
-        <span className="cover-corner cover-corner-br" aria-hidden />
-        <span className="cover-sparkle cover-sparkle-1" aria-hidden />
-        <span className="cover-sparkle cover-sparkle-2" aria-hidden />
-        <span className="cover-sparkle cover-sparkle-3" aria-hidden />
-        <span className="cover-sparkle cover-sparkle-4" aria-hidden />
-        <span className="cover-sparkle cover-sparkle-5" aria-hidden />
-        <span className="cover-memory-label">nuestro album</span>
-        <span className="cover-names-row">
-          <span className="cover-names cover-name-top">Lautaro</span>
-          <span className="cover-heart-wrap">
-            <span className="cover-sticker cover-sticker-heart" aria-hidden>
-              {relationshipMonths}
-            </span>
-            <span className="cover-sticker cover-sticker-note" aria-hidden>
-              meses
-            </span>
+    <span className="light-book">
+      <span className="light-book-back" aria-hidden />
+      <span className="light-book-edge" aria-hidden />
+      <span className="light-book-spine" aria-hidden />
+      <span className="light-book-front">
+        {coverPolaroid ? (
+          <span className="light-book-photo">
+            <Image
+              src={coverPolaroid.image.secureUrl}
+              alt={coverPolaroid.image.altText || coverPolaroid.memoryTitle}
+              fill
+              sizes="210px"
+              priority
+            />
           </span>
-          <span className="cover-names cover-name-bottom">Luana</span>
-        </span>
-        <span className="cover-feature-photo">
-          {coverPolaroid ? (
-            <span className="cover-feature-image-wrap">
-              <Image
-                src={coverPolaroid.image.secureUrl}
-                alt={coverPolaroid.image.altText || coverPolaroid.memoryTitle}
-                fill
-                sizes="194px"
-                className="cover-feature-image"
-                priority
-              />
-            </span>
-          ) : (
-            <span className="cover-feature-image-wrap">
-              <span className="cover-feature-empty" aria-hidden>
-                <Plus size={30} weight="bold" />
-              </span>
-            </span>
-          )}
-        </span>
-        <span className="cover-washi" aria-hidden />
-        <span className="cover-date">{relationshipMonths} meses juntos</span>
+        ) : null}
+        <span className="light-book-heart">{relationshipMonths}</span>
+        <span className="light-book-date">{relationshipMonths === 1 ? "1 mes" : relationshipMonths + " meses"} juntos</span>
       </span>
-    </>
+    </span>
   );
 }
 

@@ -5,10 +5,12 @@ import {
   CanvasTexture,
   DirectionalLight,
   Group,
+  HemisphereLight,
   MathUtils,
   Mesh,
   MeshStandardMaterial,
   NeutralToneMapping,
+  PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   PMREMGenerator,
@@ -33,6 +35,7 @@ export type AlbumFrame = { x: number; y: number; height: number };
 
 type AlbumSceneOptions = {
   canvas: HTMLCanvasElement;
+  recovering: boolean;
   model: ArrayBuffer;
   photoUrl: string | null;
   names: readonly string[];
@@ -82,23 +85,35 @@ export async function createAlbumScene(options: AlbumSceneOptions): Promise<Albu
   const [gltf, photo] = await Promise.all([
     new GLTFLoader().parseAsync(options.model, ""),
     options.photoUrl ? new TextureLoader().loadAsync(options.photoUrl).catch(() => null) : null,
-    document.fonts.load(`700 100px ${handFont}`),
-    document.fonts.load(`600 40px ${monoFont}`),
+    document.fonts.load(`700 100px ${handFont}`).catch(() => null),
+    document.fonts.load(`600 40px ${monoFont}`).catch(() => null),
   ]);
 
-  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
-  let pixelRatio = Math.min(window.devicePixelRatio, 2);
+  const mobile = window.matchMedia("(pointer: coarse)").matches;
+  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: !options.recovering });
+  let pixelRatio = Math.min(window.devicePixelRatio, options.recovering ? 1 : mobile ? 1.5 : 2);
   renderer.setPixelRatio(pixelRatio);
   renderer.toneMapping = NeutralToneMapping;
   // Checking the shaders blocks the page while the phone compiles them.
   renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = VSMShadowMap;
+  // Keep the same book and flight animation even without floating-point render targets.
+  const lightweight = options.recovering || !renderer.extensions.has("EXT_color_buffer_float");
+  renderer.shadowMap.type = lightweight ? PCFShadowMap : VSMShadowMap;
 
   const scene = new Scene();
-  const environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04);
-  scene.environment = environment.texture;
-  scene.environmentIntensity = 0.7;
+  let environment: ReturnType<PMREMGenerator["fromScene"]> | undefined;
+  if (lightweight) {
+    scene.add(new HemisphereLight("#fff6ea", "#e2c3be", 1.6));
+  } else {
+    const generator = new PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    environment = generator.fromScene(room, 0.04);
+    scene.environment = environment.texture;
+    scene.environmentIntensity = 0.7;
+    generator.dispose();
+    room.dispose();
+  }
 
   const keyLight = new DirectionalLight("#fff0d9", 2.2);
   keyLight.position.set(-2, 3.2, 7.4);
@@ -264,10 +279,14 @@ export async function createAlbumScene(options: AlbumSceneOptions): Promise<Albu
 
     fright = MathUtils.damp(fright, 0, 1.5, delta);
     flight += delta * (1 + fright);
+    // Leave room for both wings on narrow screens, even when flying toward the camera.
+    const depth = 0.34 + 0.92 * Math.cos(flight * 0.52 + 0.9);
+    const halfWidth = (camera.position.z - depth) * Math.tan(MathUtils.degToRad(FIELD_OF_VIEW / 2)) * camera.aspect;
+    const radius = MathUtils.clamp(halfWidth - 0.54, 0.55, 1.34);
     snitch.position.set(
-      1.34 * Math.sin(flight * 0.52 + 0.9) + 0.05 * Math.sin(flight * 7.3),
+      radius * Math.sin(flight * 0.52 + 0.9) + 0.05 * Math.sin(flight * 7.3),
       0.62 + 1.08 * Math.sin(flight * 0.36 + 1.3) + 0.06 * Math.sin(flight * 5.1) + away * 4,
-      0.34 + 0.92 * Math.cos(flight * 0.52 + 0.9),
+      depth,
     );
     snitch.rotation.set(0.12, Math.sin(flight * 0.52) * 0.5, -0.22 * Math.cos(flight * 0.52 + 0.9));
 
@@ -338,9 +357,9 @@ export async function createAlbumScene(options: AlbumSceneOptions): Promise<Albu
     const beat = progress === 0 ? heartbeat(elapsed) : 1;
     clasp.forEach((piece) => piece.scale.setScalar(beat));
 
+    placeCamera();
     flySnitch(delta);
     sparks.update(delta);
-    placeCamera();
     renderer.render(scene, camera);
 
     const turning = dragging || Math.abs(yawTarget - yaw) > 0.001 || Math.abs(pitchTarget - pitch) > 0.001;
@@ -435,7 +454,7 @@ export async function createAlbumScene(options: AlbumSceneOptions): Promise<Albu
           [node.material as Material | Material[]].flat().forEach((material) => material.dispose());
         }
       });
-      environment.dispose();
+      environment?.dispose();
       renderer.dispose();
     },
   };
